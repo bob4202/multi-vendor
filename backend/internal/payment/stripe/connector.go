@@ -34,9 +34,25 @@ func (s *Stripe) VerifyCredentials(ctx context.Context) (payment.AccountInfo, er
 }
 
 func (s *Stripe) RegisterWebhook(ctx context.Context, url string) (webhookID, secret string, err error) {
+
 	return "", "", nil
 }
 
+// DeleteWebhook removes our endpoint from the shop's Stripe account.
+// Already gone (deleted by hand in the dashboard, or a retried cleanup)
+// counts as done, like Void on a cancelled hold.
 func (s *Stripe) DeleteWebhook(ctx context.Context, webhookID string) error {
+	if webhookID == "" {
+		return errors.New("stripe: delete webhook: no id")
+	}
+
+	_, err := s.client.V1WebhookEndpoints.Delete(ctx, webhookID, nil)
+	if err != nil {
+		var e *stripeapi.Error
+		if errors.As(err, &e) && e.HTTPStatusCode == http.StatusNotFound {
+			return nil
+		}
+		return fmt.Errorf("stripe: delete webhook: %w", err)
+	}
 	return nil
 }
