@@ -180,6 +180,7 @@ type AccountInfo struct {
 - **Encryption:** reuse `crypto.SecretBox` and `APP_ENCRYPTION_KEY`, as branch inventory system keys already do (`httpapi/branches.go`). Decrypt only inside `payment.Service`, right before the call.
 - **Never return a key.** Endpoints show the provider, test or live, and the last 4 characters.
 - **Stripe gotcha:** never set the global `stripe.Key`. Create a client per call with the vendor's key, or one vendor's request could use another vendor's key under load.
+- **Stripe logging:** stripe-go prints its own `[ERROR] Request error…` line for every Stripe error, outside our logger. Clients are built with `quietBackends` (logger level `LevelNull`) so it doesn't; we log what matters ourselves.
 
 ### Rules for the service
 
