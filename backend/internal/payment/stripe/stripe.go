@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	stripeapi "github.com/stripe/stripe-go/v87"
@@ -16,16 +17,35 @@ var _ payment.Provider = (*Stripe)(nil)
 type Stripe struct {
 	client        *stripeapi.Client
 	webhookSecret string
+	live          bool // from the key's prefix, see isLiveKey
 }
+
+// quietBackends stops stripe-go printing its own "[ERROR] Request error"
+// line for every error Stripe returns (a declined card, an expired hold).
+// Those lines bypass our logger and carry a masked key; we log what matters
+// ourselves. The backends hold no key (each client keeps its own), so one
+// set is shared by every shop's client.
+var quietBackends = stripeapi.NewBackendsWithConfig(&stripeapi.BackendConfig{
+	LeveledLogger: &stripeapi.LeveledLogger{Level: stripeapi.LevelNull},
+})
 
 func New(c payment.Credentials) (payment.Provider, error) {
 	if c.SecretKey == "" {
 		return nil, errors.New("stripe api key not configured")
 	}
+
 	return &Stripe{
-		client:        stripeapi.NewClient(c.SecretKey),
+		client:        stripeapi.NewClient(c.SecretKey, stripeapi.WithBackends(quietBackends)),
 		webhookSecret: c.WebhookSecret,
+		live:          isLiveKey(c.SecretKey),
 	}, nil
+}
+
+// isLiveKey reads live or test from the key itself, not from what the shop
+// told us. Anything that isn't a test key counts as live, so a key we don't
+// recognise can't slip through as a test one.
+func isLiveKey(key string) bool {
+	return !strings.HasPrefix(key, "sk_test_") && !strings.HasPrefix(key, "rk_test_")
 }
 
 func (s *Stripe) Name() string { return "stripe" }

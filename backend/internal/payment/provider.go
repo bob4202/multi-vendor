@@ -64,10 +64,11 @@ const (
 )
 
 var (
-	ErrNotCapturable   = errors.New("payment: not capturable")
-	ErrRefundTooLarge  = errors.New("payment: refund too large")
-	ErrAlreadyCaptured = errors.New("payment: already captured")
-	ErrNotRefundable   = errors.New("payment: not refundable")
+	ErrNotCapturable      = errors.New("payment: not capturable")
+	ErrRefundTooLarge     = errors.New("payment: refund too large")
+	ErrAlreadyCaptured    = errors.New("payment: already captured")
+	ErrNotRefundable      = errors.New("payment: not refundable")
+	ErrInvalidCredentials = errors.New("payment: invalid credentials")
 )
 
 type Event struct {

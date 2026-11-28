@@ -12,6 +12,18 @@ import (
 	"ecommerce/backend/internal/payment"
 )
 
+// webhookEvents are the events ParseWebhook turns into ours, and the ones
+// RegisterWebhook subscribes to. Adding one? Add its case to the switch
+// below too (TestWebhookEventsAreHandled checks).
+var webhookEvents = []stripeapi.EventType{
+	stripeapi.EventTypePaymentIntentAmountCapturableUpdated,
+	stripeapi.EventTypePaymentIntentPaymentFailed,
+	stripeapi.EventTypePaymentIntentSucceeded,
+	stripeapi.EventTypePaymentIntentCanceled,
+	stripeapi.EventTypeCheckoutSessionExpired,
+	stripeapi.EventTypeChargeRefunded,
+}
+
 // ParseWebhook checks one webhook from this account's Stripe and turns it
 // into our Event (payments-guide.md, "Webhook events to map").
 //
