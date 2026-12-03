@@ -152,6 +152,11 @@ func NewRouter(d Deps) http.Handler {
 				r.Post("/auth/logout", s.handleVendorLogout)
 				r.Get("/me", s.handleVendorMe)
 
+				// One payment account per vendor, not per branch.
+				r.With(requirePermission(portal.ViewPayments)).Get("/payments", s.handleVendorGetPayments)
+				r.With(requirePermission(portal.ManagePayments)).Put("/payments", s.handleVendorConnectPayments)
+				r.With(requirePermission(portal.ManagePayments)).Delete("/payments", s.handleVendorDisconnectPayments)
+
 				r.Route("/branches/{branchID}", func(r chi.Router) {
 					r.Use(s.requireBranchAccess)
 
@@ -281,7 +286,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 // writeIssues is the 422 shape shared with orders: a summary plus
 // field-level problems the client can show next to each input.
-func writeIssues(w http.ResponseWriter, msg string, issues []portal.Issue) {
+func writeIssues(w http.ResponseWriter, msg string, issues any) {
 	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": msg, "issues": issues})
 }
 

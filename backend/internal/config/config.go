@@ -51,6 +51,11 @@ type Config struct {
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
 	VAPIDSubject    string
+
+	// Connecting shops' payment accounts: APP_ENV=production refuses test keys;
+	// each shop's webhook URL is built from PUBLIC_WEBHOOK_BASE_URL.
+	AppEnv               string
+	PublicWebhookBaseURL string
 }
 
 // SMTPConfig is where customer emails go out. Locally that's Mailpit
@@ -91,6 +96,9 @@ func Load() (Config, error) {
 		VAPIDPublicKey:  os.Getenv("VAPID_PUBLIC_KEY"),
 		VAPIDPrivateKey: os.Getenv("VAPID_PRIVATE_KEY"),
 		VAPIDSubject:    getEnvDefault("VAPID_SUBJECT", "mailto:orders@groceryshop.example"),
+
+		AppEnv:               os.Getenv("APP_ENV"),
+		PublicWebhookBaseURL: os.Getenv("PUBLIC_WEBHOOK_BASE_URL"),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -101,6 +109,11 @@ func Load() (Config, error) {
 	}
 	if cfg.EncryptionKey == "" {
 		return cfg, fmt.Errorf("APP_ENCRYPTION_KEY is required (base64-encoded 32-byte key, e.g. `openssl rand -base64 32`)")
+	}
+	switch cfg.AppEnv {
+	case "development", "staging", "production":
+	default:
+		return cfg, fmt.Errorf("APP_ENV must be development, staging or production, got %q", cfg.AppEnv)
 	}
 
 	if v := os.Getenv("SYNC_INTERVAL_MINUTES"); v != "" {
@@ -155,6 +168,12 @@ func Load() (Config, error) {
 	}
 	if len(cfg.PaymentProviders) == 0 {
 		return cfg, fmt.Errorf("PAYMENT_PROVIDERS is required, e.g. PAYMENT_PROVIDERS=fake locally")
+	}
+	// Real providers send webhooks to this address; the fake one doesn't.
+	for _, p := range cfg.PaymentProviders {
+		if p != "fake" && cfg.PublicWebhookBaseURL == "" {
+			return cfg, fmt.Errorf("PUBLIC_WEBHOOK_BASE_URL is required when PAYMENT_PROVIDERS includes %s", p)
+		}
 	}
 	if (cfg.VAPIDPublicKey == "") != (cfg.VAPIDPrivateKey == "") {
 		return cfg, fmt.Errorf("set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither")

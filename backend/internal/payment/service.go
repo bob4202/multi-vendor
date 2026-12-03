@@ -33,6 +33,11 @@ type Service struct {
 	// How long the shop has to accept an order once it's paid
 	// (ORDER_ACCEPT_TIMEOUT_MINUTES): the countdown starts at payment.
 	acceptTimeout time.Duration
+
+	// For connecting shops' accounts: appEnv blocks test keys in production;
+	// webhook URLs are built from publicWebhookBaseURL. Set by WithConnect.
+	appEnv               string
+	publicWebhookBaseURL string
 }
 
 func NewService(pool *pgxpool.Pool, providers Registry, secret *crypto.SecretBox, acceptTimeout time.Duration, logger *slog.Logger) *Service {
@@ -65,4 +70,11 @@ func (s *Service) CheckoutEnabled(ctx context.Context, branchID uuid.UUID) (bool
 		return false, err
 	}
 	return s.providers.Has(account.Provider), nil
+}
+
+// WithConnect sets what ConnectAccount needs from config.
+func (s *Service) WithConnect(appEnv, publicWebhookBaseURL string) *Service {
+	s.appEnv = appEnv
+	s.publicWebhookBaseURL = publicWebhookBaseURL
+	return s
 }

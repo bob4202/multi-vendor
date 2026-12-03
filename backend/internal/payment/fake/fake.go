@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -61,12 +62,21 @@ func takeFailure() error {
 }
 
 type Fake struct {
+	key    string // secret key, taken from Credentials
 	secret string // webhook secret, taken from Credentials
 }
 
+// Keys with special meaning to VerifyCredentials, so tests and local runs
+// can try every answer the connect screen handles. Any other key is a
+// working test-mode key.
+const (
+	RejectedKey   = "fake_sk_rejected"
+	LiveKeyPrefix = "fake_sk_live_"
+)
+
 // New is the factory you register in the registry.
 func New(c payment.Credentials) (payment.Provider, error) {
-	return &Fake{secret: c.WebhookSecret}, nil
+	return &Fake{key: c.SecretKey, secret: c.WebhookSecret}, nil
 }
 
 func (f *Fake) Name() string { return "fake" }
@@ -225,9 +235,16 @@ func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, 
 	}, true, nil
 }
 
-// Connector: the vendor "connect" screen works locally with any key.
+// Connector: the vendor "connect" screen works locally with any key except
+// RejectedKey. Like Stripe, live or test is read from the key.
 func (f *Fake) VerifyCredentials(ctx context.Context) (payment.AccountInfo, error) {
-	return payment.AccountInfo{DisplayName: "Fake Test Shop", Live: false}, nil
+	if f.key == RejectedKey {
+		return payment.AccountInfo{}, fmt.Errorf("fake verify key: %w", payment.ErrInvalidCredentials)
+	}
+	return payment.AccountInfo{
+		DisplayName: "Fake Test Shop",
+		Live:        strings.HasPrefix(f.key, LiveKeyPrefix),
+	}, nil
 }
 
 func (f *Fake) RegisterWebhook(ctx context.Context, url string) (string, string, error) {

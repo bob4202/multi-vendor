@@ -80,7 +80,7 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("payment providers", "enabled", cfg.PaymentProviders)
 
-	payments := payment.NewService(pool, providers, secretBox, cfg.OrderAcceptTimeout, logger)
+	payments := payment.NewService(pool, providers, secretBox, cfg.OrderAcceptTimeout, logger).WithConnect(cfg.AppEnv, cfg.PublicWebhookBaseURL)
 
 	queries := db.New(pool)
 	inventoryProviders, err := buildInventoryRegistry(cfg.InventoryProviders, cfg.InventoryConnectURL)

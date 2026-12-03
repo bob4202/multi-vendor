@@ -81,7 +81,14 @@ func TestRolePermissions(t *testing.T) {
 		{RoleStaff, ViewStoreInfo, true},
 		{RoleStaff, EditStoreInfo, false},
 		{RoleStaff, TriggerSync, false},
+		{RoleManager, ViewPayments, true},
+		{RoleManager, ManagePayments, false},
+		{RoleStaff, ViewPayments, false},
+		{RoleStaff, ManagePayments, false},
+		{RoleOwner, ManagePayments, true},
+		{RoleOwner, ViewPayments, true},
 		{Role("intruder"), ViewOrders, false},
+		{Role("intruder"), ManagePayments, false},
 	}
 	for _, c := range cases {
 		if got := c.role.Can(c.action); got != c.want {

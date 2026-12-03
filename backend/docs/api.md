@@ -103,7 +103,7 @@ The Next server keeps the token in an httpOnly `vendor_session` cookie (path `/v
 
 ```
 POST /v1/vendor/auth/login                    POST /v1/vendor/auth/logout
-GET  /v1/vendor/me                            → { user, vendor, branches[], permissions{update_order_status, edit_store_info, trigger_sync, refund_orders} }
+GET  /v1/vendor/me                            → { user, vendor, branches[], permissions{update_order_status, edit_store_info, trigger_sync, refund_orders, view_payments, manage_payments} }
 
 GET  /v1/vendor/branches/{id}/orders?status=active|done|all&page&page_size
 GET  /v1/vendor/branches/{id}/orders/{orderId}          → order + items + events[] + next_statuses[]
@@ -266,6 +266,27 @@ POST /v1/vendor/branches/{id}/orders/{orderId}/payment/retry    (update_order_st
   404 order not found (or not in this branch)
   409 "there's no failed charge to try again" (no payment, already charged, or a retry is already running)
 ```
+**Payment account** (one per vendor, not per branch; owners connect it, managers can look):
+
+```
+GET    /v1/vendor/payments     (view_payments: owner, manager)
+  → 200 { "provider": "stripe", "live": true, "display_name": "Grocery Shop Ltd" | null,
+          "key_last4": "x9Qa", "status": "active" | "invalid", "last_error": null | "…",
+          "connected_at": "…" }
+  → 200 null   card isn't set up (never connected, or disconnected)
+PUT    /v1/vendor/payments     (manage_payments: owner only)
+  { "provider": "stripe", "secret_key": "rk_live_…" }
+  → 200 the account as above (status "active"). The key is never sent back.
+  422 field provider:   "This payment provider isn't available" | "…can't be connected here"
+  422 field secret_key: "Enter your secret key" | "The provider rejected this key"
+                        | "Test keys can't be used here. Use your live key" (production only)
+  409 another connect for this vendor finished at the same moment: reload and try again
+  502 the provider didn't respond: try again (nothing was kept)
+DELETE /v1/vendor/payments     (manage_payments: owner only)
+  → 204; card checkout turns off. Payments already held still finish on the old account.
+```
+Connecting a new key disables the previous account; orders already paid keep using the account they were paid with. If connecting fails after the key was checked, the account is shown with `status: "invalid"` and a `last_error` the owner can read.
+
 **After a failed charge** (`ready` + payment `capture_failed`), `next_statuses` has no `completed` / `out_for_delivery` and adds `cancelled` (`no_show` stays for collection). The shop can:
 
 - **Try again**: the payment goes back to `authorised` and a `capture` of the order total is queued, the same as at `ready`, with a history line "Trying the charge again". While it runs, the payment is `authorised`, so the warning goes away. If it fails again, the payment is `capture_failed` again with a new history line.
@@ -276,4 +297,4 @@ An order can be refunded more than once, up to what was captured. Each request a
 
 **Local development**: `PAYMENT_PROVIDERS=fake` in `backend/.env`. `make seed` gives every vendor an active `fake` account. The fake payment page lives on the API at `/fake-pay/{ref}` (only routed when `fake` is enabled); Pay and Decline send a signed webhook through the real webhook route.
 
-**Config (backend `.env`)**: `PAYMENT_PROVIDERS` (required, e.g. `fake` or `stripe`), `PAYMENT_WINDOW_MINUTES` (30).
+**Config (backend `.env`)**: `PAYMENT_PROVIDERS` (required, e.g. `fake` or `stripe`), `PAYMENT_WINDOW_MINUTES` (30), `APP_ENV` (required: `development`, `staging` or `production`; production refuses test keys), `PUBLIC_WEBHOOK_BASE_URL` (the public https address providers send webhooks to; required when a provider other than `fake` is enabled).
