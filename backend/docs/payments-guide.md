@@ -400,19 +400,20 @@ POST /v1/vendor/branches/{id}/orders/{orderId}/refunds    (owner, manager)
   422 field amount when amount > captured - refunded
   409 when the payment isn't captured yet (cancel the order instead)
 
-GET    /v1/vendor/payments            (owner, manager)
-  → { "provider": "stripe", "live": true, "display_name": "Grocery Shop Ltd",
+GET    /v1/vendor/payments            (owner, manager: ViewPayments)
+  → { "provider": "stripe", "live": true, "display_name": "Grocery Shop Ltd" | null,
       "key_last4": "x9Qa", "status": "active" | "invalid",
       "last_error": null, "connected_at": "..." } | null
 
-PUT    /v1/vendor/payments            (owner only, new ManagePayments permission)
+PUT    /v1/vendor/payments            (owner only: ManagePayments)
   { "provider": "stripe", "secret_key": "rk_live_..." }
   → 200 the account as above
-  Steps: verify the key → register our webhook in their account →
-         encrypt and store → set the previous account to disabled
-  422 field secret_key: "Stripe rejected this key" |
-      "This key can't create checkout sessions" (missing permission)
-  422 field provider: not one of the enabled providers
+  Steps: see "Connecting a vendor's Stripe account" below
+  422 field secret_key: "Enter your secret key" | "The provider rejected this key" |
+      "Test keys can't be used here. Use your live key" (APP_ENV=production)
+  422 field provider: not one of the enabled providers, or can't be connected
+  409 another connect for the same vendor finished first
+  502 the provider is down or timed out (not the owner's fault)
 
 DELETE /v1/vendor/payments            (owner only)
   → 204; card checkout turns off, payments already held still finish
@@ -429,7 +430,8 @@ GET  /v1/admin/vendors/{id}/payments   → same shape as the vendor GET, read-on
 ### Config (`backend/.env`)
 
 - `PAYMENT_PROVIDERS=stripe`: which providers vendors may choose (`fake` locally)
-- `PUBLIC_WEBHOOK_BASE_URL`: the public address webhook URLs are built from
+- `APP_ENV`: `development`, `staging` or `production` (required). Production refuses test keys.
+- `PUBLIC_WEBHOOK_BASE_URL`: the public address webhook URLs are built from. Required when a provider other than `fake` is enabled
 - `PAYMENT_WINDOW_MINUTES` (30), `PAYMENT_CAPTURE_EARLY_DAYS` (5)
 - `STRIPE_DEV_WEBHOOK_SECRET`: development only, overrides stored secrets so `stripe listen` works
 
@@ -489,12 +491,18 @@ Checked in test mode: two refund errors arrive with no code at all, so the docs'
 
 What `PUT /v1/vendor/payments` does for Stripe:
 
-1. Check the key's shape: `sk_` or `rk_`, then `live` or `test`. In production, refuse test keys unless the vendor is flagged as a demo.
-2. `VerifyCredentials`: one harmless read call, such as retrieving the balance. A 401 becomes the 422 "Stripe rejected this key".
-3. Insert the account row as `connecting`, so its id exists for the webhook URL.
-4. `RegisterWebhook`: create a webhook endpoint at `{PUBLIC_WEBHOOK_BASE_URL}/v1/webhooks/stripe/{account_id}` for just the events in the table above. Stripe returns the signing secret **only in this response**, so encrypt and store it straight away.
-5. In one transaction: set this row `active`, the previous one `disabled`.
-6. If any step fails, delete the webhook you made and mark the row `invalid`, so a half-connected account never takes payments.
+Built in `payment.Service.ConnectAccount` (`internal/payment/accounts.go`, PAY-26). No Stripe call happens inside a database transaction.
+
+1. The provider is in `PAYMENT_PROVIDERS` and implements `Connector`, otherwise 422 `provider`.
+2. Check the key's shape (trimmed, at least 8 characters), otherwise 422 `secret_key`.
+3. `VerifyCredentials` retrieves the account (a harmless read). A 401 becomes the 422 "The provider rejected this key"; Stripe down is a 502. Live or test comes from the key itself; in production a test key is a 422. Nothing is saved before this point.
+4. Encrypt the key and insert the account row as `connecting`, so its id exists for the webhook URL.
+5. `RegisterWebhook` at `{PUBLIC_WEBHOOK_BASE_URL}/v1/webhooks/stripe/{account_id}` for just the events in the table above. If it fails, the row is marked `invalid` (502).
+6. Stripe returns the signing secret **only in this response**, so encrypt and store it straight away.
+7. In one transaction: the previous account becomes `disabled`, this one `active`. A clash on the one-active index (two connects at once) is a 409.
+8. If step 6 or 7 fails, the webhook is deleted and the row marked `invalid` with a message the owner can read, so a half-connected account never takes payments.
+
+`DELETE` only disables the account. Its webhook keeps working so held payments finish; deleting old webhooks is a later cleanup job (`ListRetiredPaymentAccountWebhooks`).
 
 Ask vendors for a **restricted key** (`rk_...`) rather than their full secret key. It needs write access to Checkout Sessions, PaymentIntents, Refunds and Webhook Endpoints. The vendor portal screen should list exactly these, with a link to Stripe's API keys page. Check the exact permission names in Stripe's dashboard when you build it.
 
@@ -578,8 +586,8 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 ### Phase 4: Stripe
 
 - [x] B16 `internal/payment/stripe` adapter with a client per vendor key (table in "Stripe implementation")
-- [ ] B17 Stripe `Connector`: verify key, register and delete webhook
-- [ ] B18 `GET/PUT/DELETE /v1/vendor/payments`, `ManagePayments` permission for owners, key encryption with `crypto.SecretBox`
+- [x] B17 Stripe `Connector`: verify key, register and delete webhook
+- [x] B18 `GET/PUT/DELETE /v1/vendor/payments`, `ManagePayments` permission for owners, key encryption with `crypto.SecretBox`
 - [ ] B19 Mark an account `invalid` on auth errors; hide card at checkout while it is
 - [ ] B20 Reconcile job for sessions stuck in `created` for 10+ minutes
 - [ ] B21 Admin read-only `GET /v1/admin/vendors/{id}/payments` and the "needs attention" item

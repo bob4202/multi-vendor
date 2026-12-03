@@ -118,6 +118,8 @@ type permissionsResponse struct {
 	EditStoreInfo     bool `json:"edit_store_info"`
 	TriggerSync       bool `json:"trigger_sync"`
 	RefundOrders      bool `json:"refund_orders"`
+	ViewPayments      bool `json:"view_payments"`
+	ManagePayments    bool `json:"manage_payments"`
 }
 
 type loginResponse struct {
@@ -205,6 +207,8 @@ func (s *Server) handleVendorMe(w http.ResponseWriter, r *http.Request) {
 			EditStoreInfo:     p.Can(portal.EditStoreInfo),
 			TriggerSync:       p.Can(portal.TriggerSync),
 			RefundOrders:      p.Can(portal.RefundOrders),
+			ViewPayments:      p.Can(portal.ViewPayments),
+			ManagePayments:    p.Can(portal.ManagePayments),
 		},
 	})
 }

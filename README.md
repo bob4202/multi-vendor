@@ -84,7 +84,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 
 ## Roadmap
 
-- **Card payments:** Stripe next (see the payments guide). Done: delivery bookable up to 5 days ahead, retry or cancel a failed charge from the portal
+- **Card payments:** Stripe next (see the payments guide). Done: delivery bookable up to 5 days ahead, retry or cancel a failed charge from the portal, shop owners connect their own Stripe key through the API (portal screen next)
 - **Weighed items:** products sold per kg and ordered by weight, weighed at the counter, scale receipt photos and a giveaway report for management (see the weighed items guide)
 - Vendors marking products as featured
 - User management: adding, removing and disabling staff, changing roles; password reset by email
