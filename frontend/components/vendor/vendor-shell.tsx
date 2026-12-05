@@ -1,6 +1,6 @@
 "use client"
 
-import { ClipboardList, Package, Store } from "lucide-react"
+import { ClipboardList, CreditCard, Package, Store } from "lucide-react"
 
 import { AppShell } from "@/components/portal/app-shell"
 import { BranchSwitcher } from "@/components/vendor/branch-switcher"
@@ -28,6 +28,9 @@ function VendorShell({
         { href: `${base}/orders`, label: "Orders", icon: ClipboardList },
         { href: `${base}/store`, label: "Store details", icon: Store },
         { href: `${base}/products`, label: "Products", icon: Package },
+        ...(session.permissions.view_payments
+          ? [{ href: `${base}/payments`, label: "Payments", icon: CreditCard }]
+          : []),
       ]}
       sidebarTop={
         <BranchSwitcher branches={session.branches} currentId={branchId} />

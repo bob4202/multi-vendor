@@ -14,6 +14,7 @@ import type {
   OrderStatus,
   OrderSummary,
   Paginated,
+  PaymentAccount,
   StoreInfo,
   SyncState,
   VendorSession,
@@ -224,4 +225,14 @@ export const vendorAPI = {
     vendorFetch<{ status: string }>(branchPath(branchId, "/sync"), {
       method: "POST",
     }),
+
+  // The payment account is the vendor's (all branches), so no branchPath.
+  getPaymentAccount: () => vendorFetch<PaymentAccount | null>("/payments"),
+
+  // Connects a key, or replaces the current one. The key is never sent back.
+  connectPaymentAccount: (body: { provider: string; secret_key: string }) =>
+    vendorFetch<PaymentAccount>("/payments", { method: "PUT", body }),
+
+  disconnectPaymentAccount: () =>
+    vendorFetch<void>("/payments", { method: "DELETE" }),
 }
