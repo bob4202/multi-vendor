@@ -186,3 +186,20 @@ export async function triggerSyncAction(branchId: string) {
     await vendorAPI.triggerSync(branchId)
   })
 }
+
+// Connects or replaces the vendor's key. The key goes straight to the API:
+// not logged, not stored, not returned (the account has only key_last4).
+export async function updatePaymentConnectionAction(
+  provider: string,
+  secretKey: string
+) {
+  return runAction(() =>
+    vendorAPI.connectPaymentAccount({ provider, secret_key: secretKey })
+  )
+}
+
+export async function disconnectPaymentAccountAction() {
+  return runAction(async () => {
+    await vendorAPI.disconnectPaymentAccount()
+  })
+}
