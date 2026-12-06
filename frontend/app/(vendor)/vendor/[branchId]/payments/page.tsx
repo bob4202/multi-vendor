@@ -9,7 +9,7 @@ import { DisconnectPaymentButton } from "@/components/vendor/disconnect-payment-
 import {
   PaymentAccountCard,
   PROVIDER_LABEL,
-} from "@/components/vendor/payment-account-card"
+} from "@/components/portal/payment-account-card"
 import { vendorAPI } from "@/lib/vendor/api"
 import { requireBranch } from "@/lib/vendor/session"
 

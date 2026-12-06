@@ -9,6 +9,7 @@ export interface PlatformAdmin {
 }
 
 export type AttentionKind =
+  | "payment_account_invalid"
   | "sync_failed"
   | "account_locked"
   | "vendor_without_owner"

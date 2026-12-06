@@ -3,7 +3,7 @@ import { CircleCheck } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { ATTENTION_KIND, groupAttention } from "@/lib/admin/attention"
+import { groupAttention, kindMeta } from "@/lib/admin/attention"
 import { cn } from "@/lib/utils"
 import type { AttentionItem } from "@/types/admin"
 
@@ -48,13 +48,14 @@ function AttentionList({
                   <Badge
                     key={i}
                     title={item.detail}
-                    className={cn(TONE[ATTENTION_KIND[item.kind].tone])}
+                    className={cn(TONE[kindMeta(item.kind).tone])}
                   >
-                    {ATTENTION_KIND[item.kind].label}
+                    {kindMeta(item.kind).label}
                   </Badge>
                 ))}
               </div>
-              {g.items[0].kind === "sync_failed" && (
+              {(g.items[0].kind === "sync_failed" ||
+                g.items[0].kind === "payment_account_invalid") && (
                 <p className="line-clamp-2 text-xs text-muted-foreground">
                   {g.items[0].detail}
                 </p>
