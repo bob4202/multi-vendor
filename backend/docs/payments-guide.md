@@ -603,7 +603,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 - [x] B18 `GET/PUT/DELETE /v1/vendor/payments`, `ManagePayments` permission for owners, key encryption with `crypto.SecretBox`
 - [x] B19 Mark an account `invalid` on auth errors (401/403 from any call); hide card at checkout while it is (PAY-28)
 - [ ] B20 Reconcile job for sessions stuck in `created` for 10+ minutes
-- [ ] B21 Admin read-only `GET /v1/admin/vendors/{id}/payments` and the "needs attention" item
+- [x] B21 Admin read-only `GET /v1/admin/vendors/{id}/payments` and the "needs attention" item (PAY-29; admin screen still to do)
 - [x] F6 Vendor Payments settings page (F9); admin read-only status still to do (B21)
 - [ ] B22 End-to-end with a test key, `stripe listen` and the test cards: connect, pay, fail, 3-D Secure, abandon, reject, substitute then capture, refund, change keys while a payment is held
 
