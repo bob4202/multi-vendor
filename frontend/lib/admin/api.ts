@@ -15,6 +15,7 @@ import type {
 } from "@/types/admin"
 import type { Category } from "@/types/category"
 import type {
+  PaymentAccount,
   StoreInfo,
   SyncState,
   VendorRole,
@@ -58,6 +59,10 @@ export const adminAPI = {
 
   getVendor: (vendorId: string) =>
     orNull(request<AdminVendorDetail>(`/vendors/${id(vendorId)}`)),
+
+  // null = card isn't set up (the vendor itself 404s via getVendor).
+  getVendorPayments: (vendorId: string) =>
+    request<PaymentAccount | null>(`/vendors/${id(vendorId)}/payments`),
 
   createVendor: (body: { slug: string; name: string }) =>
     request<AdminVendor>("/vendors", { method: "POST", body }),

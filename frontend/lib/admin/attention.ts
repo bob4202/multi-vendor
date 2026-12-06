@@ -10,7 +10,7 @@ interface KindMeta {
   tone: "critical" | "warning" | "info"
 }
 
-const ATTENTION_KIND: Record<AttentionKind, KindMeta> = {
+export const ATTENTION_KIND: Record<AttentionKind, KindMeta> = {
   payment_account_invalid: {
     label: "Card payments off",
     rank: 0,
@@ -26,15 +26,11 @@ const ATTENTION_KIND: Record<AttentionKind, KindMeta> = {
   never_synced: { label: "Never synced", rank: 8, tone: "info" },
 }
 
-// A kind the API added before this list caught up still renders, last.
-export function attentionMeta(kind: string): KindMeta {
-  return (
-    ATTENTION_KIND[kind as AttentionKind] ?? {
-      label: kind.replaceAll("_", " "),
-      rank: 99,
-      tone: "info",
-    }
-  )
+// A kind added to the API before this list knows it: shown, not a crash.
+const UNKNOWN_KIND: KindMeta = { label: "Needs a look", rank: 99, tone: "info" }
+
+export function kindMeta(kind: string): KindMeta {
+  return ATTENTION_KIND[kind as AttentionKind] ?? UNKNOWN_KIND
 }
 
 export interface AttentionGroup {
@@ -76,7 +72,7 @@ export function groupAttention(items: AttentionItem[]): AttentionGroup[] {
   return [...groups.entries()]
     .map(([key, list]) => {
       const sorted = [...list].sort(
-        (a, b) => attentionMeta(a.kind).rank - attentionMeta(b.kind).rank
+        (a, b) => kindMeta(a.kind).rank - kindMeta(b.kind).rank
       )
       const top = sorted[0]
       return {
@@ -90,7 +86,6 @@ export function groupAttention(items: AttentionItem[]): AttentionGroup[] {
     })
     .sort(
       (a, b) =>
-        attentionMeta(a.items[0].kind).rank -
-        attentionMeta(b.items[0].kind).rank
+        kindMeta(a.items[0].kind).rank - kindMeta(b.items[0].kind).rank
     )
 }

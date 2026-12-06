@@ -3,7 +3,7 @@ import { CircleCheck } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { attentionMeta, groupAttention } from "@/lib/admin/attention"
+import { groupAttention, kindMeta } from "@/lib/admin/attention"
 import { cn } from "@/lib/utils"
 import type { AttentionItem } from "@/types/admin"
 
@@ -37,7 +37,7 @@ function AttentionList({
     <>
       <ul className="flex flex-col divide-y">
         {groups.slice(0, limit).map((g) => {
-          const critical = attentionMeta(g.items[0].kind).tone === "critical"
+          const critical = kindMeta(g.items[0].kind).tone === "critical"
           return (
             <li
               key={g.key}
@@ -50,9 +50,9 @@ function AttentionList({
                     <Badge
                       key={i}
                       title={item.detail}
-                      className={cn(TONE[attentionMeta(item.kind).tone])}
+                      className={cn(TONE[kindMeta(item.kind).tone])}
                     >
-                      {attentionMeta(item.kind).label}
+                      {kindMeta(item.kind).label}
                     </Badge>
                   ))}
                 </div>
