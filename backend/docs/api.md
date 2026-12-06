@@ -139,6 +139,7 @@ GET  /v1/admin/overview        → { counts, attention[{kind, vendor_*, branch_*
 GET  /v1/admin/vendors?q=      → [{ id, slug, name, is_active, branch_count, user_count, pending_invites }]
 POST /v1/admin/vendors         { slug, name }
 GET  /v1/admin/vendors/{id}    → vendor + branches[{ has_store_details, storefront_api_key_prefix, last_sync_* }] + users[{ status: active|invited|invite_expired|locked|disabled }]
+GET  /v1/admin/vendors/{id}/payments → the vendor's payment account, same shape as GET /v1/vendor/payments, or null; read-only, 404 unknown vendor
 PATCH /v1/admin/vendors/{id}   { name?, is_active? }      deactivating signs the vendor's users out at once
 POST /v1/admin/vendors/{id}/users                { email, name, role, password?, branch_ids? }
                                → { user, invite: { token, expires_at } | null }   no password = invite
@@ -151,7 +152,7 @@ POST /v1/admin/branches        now requires vendor_id (plus the existing branch,
 GET  /v1/admin/inventory-providers → { providers: ["connect", "fake"] }   enabled by INVENTORY_PROVIDERS
 ```
 
-Attention kinds, most urgent first: `sync_failed`, `account_locked`, `vendor_without_owner`, `invite_expired`, `invite_pending`, `no_store_details`, `no_storefront_key`, `never_synced`.
+Attention kinds, most urgent first: `payment_account_invalid` (card payments are off because the provider rejected the vendor's key; `vendor_*` only, detail ends with the account's `last_error`), `sync_failed`, `account_locked`, `vendor_without_owner`, `invite_expired`, `invite_pending`, `no_store_details`, `no_storefront_key`, `never_synced`.
 
 ## Customer side
 

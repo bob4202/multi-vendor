@@ -360,6 +360,24 @@ func (s *Server) branchFromRequest(w http.ResponseWriter, r *http.Request) (db.B
 	return b, true
 }
 
+func (s *Server) handleAdminGetVendorPayments(w http.ResponseWriter, r *http.Request) {
+	v, ok := s.vendorFromRequest(w, r)
+	if !ok {
+		return
+	}
+	acc, err := s.payments.CurrentAccount(r.Context(), v.ID)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+
+	if acc == nil {
+		writeJSON(w, http.StatusOK, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, toPaymentAccountResponse(*acc))
+}
+
 func optionalTime(t time.Time, valid bool) *time.Time {
 	if !valid {
 		return nil

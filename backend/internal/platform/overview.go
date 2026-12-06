@@ -24,19 +24,20 @@ type Overview struct {
 
 // Attention kinds, in rough order of urgency.
 const (
-	KindSyncFailed         = "sync_failed"
-	KindAccountLocked      = "account_locked"
-	KindVendorWithoutOwner = "vendor_without_owner"
-	KindInviteExpired      = "invite_expired"
-	KindInvitePending      = "invite_pending"
-	KindNoStoreDetails     = "no_store_details"
-	KindNoStorefrontKey    = "no_storefront_key"
-	KindNeverSynced        = "never_synced"
+	KindSyncFailed            = "sync_failed"
+	KindAccountLocked         = "account_locked"
+	KindVendorWithoutOwner    = "vendor_without_owner"
+	KindInviteExpired         = "invite_expired"
+	KindInvitePending         = "invite_pending"
+	KindNoStoreDetails        = "no_store_details"
+	KindNoStorefrontKey       = "no_storefront_key"
+	KindNeverSynced           = "never_synced"
+	KindPaymentAccountInvalid = "payment_account_invalid"
 )
 
 var kindRank = map[string]int{
-	KindSyncFailed: 0, KindAccountLocked: 1, KindVendorWithoutOwner: 2, KindInviteExpired: 3,
-	KindInvitePending: 4, KindNoStoreDetails: 5, KindNoStorefrontKey: 6, KindNeverSynced: 7,
+	KindPaymentAccountInvalid: 0, KindSyncFailed: 1, KindAccountLocked: 2, KindVendorWithoutOwner: 3, KindInviteExpired: 4,
+	KindInvitePending: 5, KindNoStoreDetails: 6, KindNoStorefrontKey: 7, KindNeverSynced: 8,
 }
 
 type AttentionItem struct {
@@ -81,6 +82,18 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 			detail += ": " + *f.LastRunError
 		}
 		add(KindSyncFailed, f.VendorID.String(), f.VendorName, str(f.BranchID.String()), &f.BranchName, detail, timePtr(f.LastRunAt.Time, f.LastRunAt.Valid))
+	}
+
+	invalid, err := q.ListInvalidPaymentAccounts(ctx)
+	if err != nil {
+		return Overview{}, fmt.Errorf("invalid payment accounts: %w", err)
+	}
+	for _, a := range invalid {
+		detail := "Card payments are off, so the shop can't take orders"
+		if a.LastError != nil {
+			detail += ": " + *a.LastError
+		}
+		add(KindPaymentAccountInvalid, a.VendorID.String(), a.VendorName, nil, nil, detail, timePtr(a.UpdatedAt.Time, a.UpdatedAt.Valid))
 	}
 
 	locked, err := q.ListLockedVendorUsers(ctx)

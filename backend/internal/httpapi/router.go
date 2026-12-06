@@ -134,6 +134,7 @@ func NewRouter(d Deps) http.Handler {
 					r.Get("/", s.handleListVendors)
 					r.Post("/", s.handleCreateVendor)
 					r.Get("/{vendorID}", s.handleGetVendor)
+					r.Get("/{vendorID}/payments", s.handleAdminGetVendorPayments)
 					r.Patch("/{vendorID}", s.handleUpdateVendor)
 					r.Post("/{vendorID}/users", s.handleCreateVendorUser)
 					r.Post("/{vendorID}/users/{userID}/invite", s.handleReissueInvite)
