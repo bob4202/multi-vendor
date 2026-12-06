@@ -16,7 +16,7 @@ function AcceptCountdown({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400",
+        "inline-flex items-center gap-1 text-xs font-medium text-warning",
         className
       )}
     >

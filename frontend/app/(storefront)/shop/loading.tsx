@@ -1,6 +1,5 @@
 import { Container } from "@/components/layout/container"
 import { ProductCardGrid } from "@/components/product/product-card"
-import { SHOP_GRID_CLASS } from "@/components/shop/shop-results"
 import { Skeleton } from "@/components/ui/skeleton"
 
 // First visit only - after that, filter changes are handled by the keyed
@@ -24,7 +23,6 @@ export default function ShopLoading() {
         <ProductCardGrid
           isLoading
           skeletonCount={6}
-          className={SHOP_GRID_CLASS}
         />
       </div>
     </Container>

@@ -32,7 +32,13 @@ function DisconnectPaymentButton() {
 
   return (
     <>
-      <Button variant="ghost" onClick={() => setConfirming(true)}>
+      {/* Sits left of "Replace key", pushed apart and in red, so the two
+          are never mistaken for each other. */}
+      <Button
+        variant="ghost"
+        className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+        onClick={() => setConfirming(true)}
+      >
         Disconnect
       </Button>
       <AlertDialog

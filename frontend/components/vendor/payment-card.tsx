@@ -35,7 +35,13 @@ function PaymentCard({
 }) {
   const refundable = refundableAmount(payment)
   const rows = [
-    { label: "Held on card", pence: payment.amount_authorised },
+    // Only "held" while the hold is live; afterwards it's history, and a
+    // card hold lapses on its own after about a week.
+    {
+      label:
+        payment.status === "authorised" ? "Held on card" : "Hold placed",
+      pence: payment.amount_authorised,
+    },
     { label: "Charged", pence: payment.amount_captured },
     { label: "Refunded", pence: payment.amount_refunded },
   ].filter((r) => r.pence > 0)

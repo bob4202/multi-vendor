@@ -299,3 +299,57 @@ An order can be refunded more than once, up to what was captured. Each request a
 **Local development**: `PAYMENT_PROVIDERS=fake` in `backend/.env`. `make seed` gives every vendor an active `fake` account. The fake payment page lives on the API at `/fake-pay/{ref}` (only routed when `fake` is enabled); Pay and Decline send a signed webhook through the real webhook route.
 
 **Config (backend `.env`)**: `PAYMENT_PROVIDERS` (required, e.g. `fake` or `stripe`), `PAYMENT_WINDOW_MINUTES` (30), `APP_ENV` (required: `development`, `staging` or `production`; production refuses test keys), `PUBLIC_WEBHOOK_BASE_URL` (the public https address providers send webhooks to; required when a provider other than `fake` is enabled).
+
+## Proposed (not built yet)
+
+Contracts the frontend needs for the next round of UI work. Nothing below exists in the API yet; the frontend works without them today.
+
+### Product size and weight
+
+Shoppers can't see how much they're buying. Add to every product response (`/v1/store/products`, `/v1/store/products/{id}`, and the vendor and admin product lists):
+
+```json
+{
+  "unit": "each",          // "each" | "kg"
+  "size_label": "500 g",   // free text from the stock system or the vendor; null = none
+  "price_per_kg": 1400     // pence; null when not sold by weight or unknown
+}
+```
+- Frontend: shown under the price on the product page and the card ("500 g · £14.00/kg").
+- Fits the weighed-items plan: `unit: "kg"` products are charged by ordered weight.
+
+### Vendor dashboard summary
+
+Owners have no overview of the day. One call for the dashboard tiles:
+
+```
+GET /v1/vendor/branches/{id}/summary
+→ {
+    "date": "2026-12-06",        // branch's today
+    "orders_today": 12,          // placed today, not cancelled/rejected
+    "awaiting_acceptance": 1,    // pending
+    "ready_to_collect": 3,       // ready, collection
+    "overdue": 2,                // open, fulfilment date before today
+    "takings_today": 48250       // pence captured today, minus refunds made today
+  }
+```
+- Same branch access rules as the other branch routes (404 for a branch the user can't see). `takings_today` is `null` for roles without `view_payments`.
+
+### Product availability toggle
+
+Vendors can only look at products. Let owners and managers hide one from the shop without waiting for a sync:
+
+```
+PATCH /v1/vendor/branches/{id}/products/{productId}   { "available": false }
+→ 200 product (same shape as the list)
+```
+- Needs `trigger_sync` permission (owner, manager); staff get 403.
+- Stored as a vendor override on `branch_products`; a sync must not overwrite it.
+
+### Same-day delivery cut-off
+
+Today the API accepts delivery for today until midnight, even after the shop's last orders. The frontend now hides "Today" once collection's last orders have passed (`lib/fulfilment.ts`), but the API should enforce it:
+
+- Add `delivery.last_order_minutes` (like collection's) to the store info.
+- `POST /v1/store/orders` with `fulfillment_type: "delivery"` and today's date after that time → 422 `fulfillment_date` "Today's deliveries have closed. Choose another day."
+- Optionally add `delivery_days: ["2026-12-07", ...]` to `/v1/store/branch` so the frontend stops copying the open-day rules.

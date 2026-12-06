@@ -37,7 +37,7 @@ function SyncStatus({
   }
   return (
     <span className="flex items-center gap-1.5 text-sm">
-      <CircleCheck className="size-4 text-emerald-600" />
+      <CircleCheck className="size-4 text-success" />
       Synced {formatDateTime(at)}
     </span>
   )

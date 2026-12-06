@@ -139,10 +139,10 @@ function OrderItemRow({
       )}
 
       {item.status === "awaiting_customer" && sub && (
-        <div className="ml-12 flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="ml-12 flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-0.5">
             <span className="flex items-center gap-1.5 font-medium">
-              <Hourglass className="size-4 text-amber-600 dark:text-amber-400" />
+              <Hourglass className="size-4 text-warning" />
               Offered {sub.quantity} × {sub.name} ·{" "}
               <Price pence={sub.line_total} />
             </span>

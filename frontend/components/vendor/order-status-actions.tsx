@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { HandoverDialog } from "@/components/vendor/handover-dialog"
@@ -52,9 +53,7 @@ function OrderStatusActions({
   const [reasonError, setReasonError] = useState<string | null>(null)
   const canHandOver =
     requiresCollectionCode && nextStatuses.includes("completed")
-  const [handingOver, setHandingOver] = useState(
-    canHandOver && !!initialCode
-  )
+  const [handingOver, setHandingOver] = useState(canHandOver && !!initialCode)
 
   const forward = nextStatuses.filter((s) => !ORDER_STATUS[s].destructive)
   const endings = nextStatuses.filter((s) => ORDER_STATUS[s].destructive)
@@ -96,6 +95,8 @@ function OrderStatusActions({
 
   if (nextStatuses.length === 0) return null
 
+  // The next step is the big filled button, always first; endings sit apart
+  // and look different, so nobody hits Cancel reaching for "Mark ready".
   return (
     <>
       {forward.map((s, i) => (
@@ -103,22 +104,25 @@ function OrderStatusActions({
           key={s}
           variant={i === 0 ? "default" : "outline"}
           size="lg"
+          className={i === 0 ? "min-w-40 text-base" : undefined}
           disabled={pending}
           onClick={() =>
-            s === "completed" && canHandOver
-              ? setHandingOver(true)
-              : submit(s)
+            s === "completed" && canHandOver ? setHandingOver(true) : submit(s)
           }
         >
           {pending && i === 0 && <Loader2 className="animate-spin" />}
           {ORDER_STATUS[s].action}
         </Button>
       ))}
-      {endings.map((s) => (
+      {endings.map((s, i) => (
         <Button
           key={s}
-          variant="destructive"
+          variant="ghost"
           size="lg"
+          className={cn(
+            "text-destructive hover:bg-destructive/10 hover:text-destructive",
+            i === 0 && forward.length > 0 && "sm:ml-6"
+          )}
           disabled={pending}
           onClick={() => {
             setReason("")

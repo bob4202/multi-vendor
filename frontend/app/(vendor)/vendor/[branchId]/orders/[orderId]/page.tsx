@@ -127,8 +127,8 @@ export default async function OrderPage({ params, searchParams }: Props) {
       )}
 
       {order.awaiting_customer && (
-        <div className="mb-4 flex animate-in items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm fade-in-0">
-          <Hourglass className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="mb-4 flex animate-in items-start gap-3 rounded-xl border border-warning/40 bg-warning/5 p-4 text-sm fade-in-0">
+          <Hourglass className="mt-0.5 size-4 shrink-0 text-warning" />
           <p>
             Waiting for the customer to answer a substitute. You can mark the
             order ready once they do - if they don&apos;t answer in time, the

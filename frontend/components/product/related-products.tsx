@@ -2,8 +2,6 @@ import { ProductCardGrid } from "@/components/product/product-card"
 import { externalAPI } from "@/lib/external-api-service"
 
 const RELATED_COUNT = 4
-const GRID_CLASS = "grid-cols-2 lg:grid-cols-4"
-
 interface RelatedProductsProps {
   productId: string
   categoryId: string | null
@@ -41,7 +39,7 @@ async function RelatedProducts({
     <RelatedProductsSection>
       <ProductCardGrid
         products={related}
-        className={`animate-in duration-300 fade-in-0 ${GRID_CLASS}`}
+        className="animate-in duration-300 fade-in-0"
       />
     </RelatedProductsSection>
   )
@@ -53,7 +51,6 @@ function RelatedProductsSkeleton() {
       <ProductCardGrid
         isLoading
         skeletonCount={RELATED_COUNT}
-        className={GRID_CLASS}
       />
     </RelatedProductsSection>
   )

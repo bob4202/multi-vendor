@@ -13,24 +13,26 @@ function CaptureFailedAlert({
   amount: number
   action?: ReactNode
 }) {
+  // Written as instructions, not an error: the app is fine, the shop just
+  // needs to know what to do next.
   return (
     <div
       role="alert"
-      className="mb-4 flex animate-in items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm fade-in-0"
+      className="mb-4 flex animate-in flex-col gap-3 rounded-xl border border-destructive/30 bg-card p-4 text-sm fade-in-0 sm:flex-row sm:items-center"
     >
-      <CreditCard className="mt-0.5 size-4 shrink-0 text-destructive" />
-      <div className="flex min-w-0 flex-col gap-1">
-        <p className="font-medium text-destructive">
-          Card couldn&apos;t be charged: don&apos;t hand over
-        </p>
-        <p className="text-muted-foreground">
-          We couldn&apos;t take <Price pence={amount} /> from the
-          customer&apos;s card, so the order can&apos;t be collected or sent
-          out. Their order page tells them there was a problem with the payment.
-          Try the card again, or cancel the order to release the hold.
-        </p>
-        {action && <div className="mt-2">{action}</div>}
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive/10">
+          <CreditCard className="size-4 text-destructive" />
+        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="font-semibold">Don&apos;t hand this order over yet</p>
+          <p className="text-muted-foreground">
+            We couldn&apos;t take <Price pence={amount} /> from the card. Try
+            again; if it still fails, call the customer or cancel the order.
+          </p>
+        </div>
       </div>
+      {action && <div className="shrink-0 sm:ml-auto">{action}</div>}
     </div>
   )
 }

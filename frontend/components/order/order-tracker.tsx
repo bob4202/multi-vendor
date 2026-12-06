@@ -190,8 +190,8 @@ interface Hero {
 }
 
 const TONE = {
-  waiting: "text-amber-600 dark:text-amber-400 bg-amber-500/10",
-  good: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+  waiting: "text-warning bg-warning/10",
+  good: "text-success bg-success/10",
   bad: "text-destructive bg-destructive/10",
   neutral: "text-muted-foreground bg-muted",
 }
@@ -260,18 +260,10 @@ function heroFor(order: Order, paymentReturn: boolean): Hero {
       icon: Hourglass,
       tone: TONE.waiting,
       pulse: true,
-      title: "Waiting for the shop to accept",
-      body: (
-        <>
-          The shop has{" "}
-          <Countdown
-            to={order.accept_deadline}
-            expiredLabel="moments"
-            className="font-semibold text-foreground"
-          />{" "}
-          left to confirm. You can keep this page open - it updates by itself.
-        </>
-      ),
+      // No ticking clock here: a countdown reads as "something might go
+      // wrong". The shop sees the deadline; the customer gets reassurance.
+      title: "Order sent to the shop",
+      body: "Shops usually confirm within a couple of minutes. This page updates by itself, and if the shop can't take it, you won't be charged.",
     }
   }
   if (timedOut(order)) {

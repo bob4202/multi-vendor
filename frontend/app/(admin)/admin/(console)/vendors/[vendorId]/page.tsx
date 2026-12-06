@@ -33,15 +33,15 @@ const USER_STATUS: Record<
 > = {
   active: {
     label: "Active",
-    tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+    tone: "bg-success/15 text-success",
   },
   invited: {
     label: "Invited",
-    tone: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
+    tone: "bg-info/15 text-info",
   },
   invite_expired: {
     label: "Invite expired",
-    tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+    tone: "bg-warning/15 text-warning",
   },
   locked: { label: "Locked out", tone: "bg-destructive/10 text-destructive" },
   disabled: { label: "Disabled", tone: "bg-muted text-muted-foreground" },
@@ -52,9 +52,7 @@ function Check({ ok, label }: { ok: boolean; label: string }) {
   return (
     <Badge
       variant="outline"
-      className={cn(
-        !ok && "border-amber-500/40 text-amber-700 dark:text-amber-400"
-      )}
+      className={cn(!ok && "border-warning/40 text-warning")}
     >
       {ok ? label : `No ${label.toLowerCase()}`}
     </Badge>
@@ -103,7 +101,7 @@ export default async function AdminVendorPage({
             {!vendor.is_active && <Badge variant="outline">Deactivated</Badge>}
           </span>
         }
-        description={vendor.slug}
+        description={<span className="font-mono">{vendor.slug}</span>}
         actions={
           <>
             {setupIncomplete && vendor.is_active && (
@@ -114,11 +112,15 @@ export default async function AdminVendorPage({
                 Continue setup
               </Button>
             )}
-            <VendorStatusButton
-              vendorId={vendor.id}
-              vendorName={vendor.name}
-              isActive={vendor.is_active}
-            />
+            {/* Reactivating is safe, so it stays up here; deactivating
+                lives in the danger zone below. */}
+            {!vendor.is_active && (
+              <VendorStatusButton
+                vendorId={vendor.id}
+                vendorName={vendor.name}
+                isActive={false}
+              />
+            )}
           </>
         }
       />
@@ -273,6 +275,23 @@ export default async function AdminVendorPage({
           </CardContent>
         </Card>
       </div>
+
+      {vendor.is_active && (
+        <section className="mt-8 flex flex-col gap-3 rounded-xl border border-destructive/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-semibold text-destructive">Danger zone</h2>
+            <p className="text-sm text-muted-foreground">
+              Deactivating signs everyone at {vendor.name} out of the vendor
+              portal. Their branches, orders and settings are kept.
+            </p>
+          </div>
+          <VendorStatusButton
+            vendorId={vendor.id}
+            vendorName={vendor.name}
+            isActive
+          />
+        </section>
+      )}
     </>
   )
 }

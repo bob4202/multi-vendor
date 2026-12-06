@@ -135,7 +135,7 @@ function PushOptIn({
     <div className="flex animate-in flex-col gap-3 rounded-xl border p-4 duration-300 fade-in-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-3 text-sm">
         {state === "on" ? (
-          <BellRing className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <BellRing className="mt-0.5 size-4 shrink-0 text-success" />
         ) : state === "ios-install" ? (
           <Share className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         ) : (

@@ -49,7 +49,9 @@ function FulfilmentPicker({
               htmlFor={id}
               className={cn(
                 "flex cursor-pointer items-start gap-3 rounded-lg border p-3 font-normal transition-colors has-data-checked:border-primary has-data-checked:bg-primary/5",
-                option.disabled && "cursor-not-allowed opacity-50"
+                // Muted surface instead of fading the whole card, so the
+                // reason it's unavailable stays readable.
+                option.disabled && "cursor-not-allowed bg-muted"
               )}
             >
               <RadioGroupItem

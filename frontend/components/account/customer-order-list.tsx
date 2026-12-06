@@ -29,7 +29,7 @@ function CustomerOrderList({ orders }: { orders: CustomerOrderSummary[] }) {
                 {o.item_count} item{o.item_count === 1 ? "" : "s"}
               </span>
               {o.needs_action && (
-                <span className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                <span className="flex items-center gap-1 text-xs font-medium text-warning">
                   <BellRing className="size-3.5" />
                   The shop needs your answer about a substitute
                 </span>

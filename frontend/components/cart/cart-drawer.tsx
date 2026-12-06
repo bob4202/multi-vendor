@@ -9,6 +9,7 @@ import { CartSummary } from "@/components/cart/cart-summary"
 import { EmptyState } from "@/components/common/empty-state"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import type { BranchInfo } from "@/types/branch"
 import {
   Sheet,
   SheetContent,
@@ -20,7 +21,11 @@ import {
 
 // Mounted once in the storefront layout; opened from the header cart button
 // or by AddToCartButton (openCartOnAdd) via the cart context.
-function CartDrawer() {
+function CartDrawer({
+  delivery,
+}: {
+  delivery?: BranchInfo["fulfilment"]["delivery"]
+}) {
   const { items, totalItems, isOpen, setOpen } = useCart()
   const close = () => setOpen(false)
 
@@ -31,7 +36,7 @@ function CartDrawer() {
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md"
       >
         <SheetHeader className="border-b">
-          <SheetTitle>Your cart</SheetTitle>
+          <SheetTitle>Your basket</SheetTitle>
           <SheetDescription>
             {totalItems === 0
               ? "Nothing here yet."
@@ -42,7 +47,7 @@ function CartDrawer() {
         {items.length === 0 ? (
           <EmptyState
             icon={ShoppingBag}
-            title="Your cart is empty"
+            title="Your basket is empty"
             description="Browse the shop and add something tasty."
             className="my-auto"
             action={
@@ -70,14 +75,14 @@ function CartDrawer() {
             </ScrollArea>
 
             <SheetFooter className="border-t">
-              <CartSummary>
+              <CartSummary delivery={delivery}>
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     variant="outline"
                     nativeButton={false}
                     render={<Link href="/cart" onClick={close} />}
                   >
-                    View cart
+                    View basket
                   </Button>
                   <Button
                     nativeButton={false}

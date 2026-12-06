@@ -10,11 +10,6 @@ import { shopHref } from "@/lib/shop-url"
 import type { ProductSort } from "@/types/product"
 
 export const SHOP_PAGE_SIZE = 12
-// Overrides every breakpoint of ProductCardGrid's default (which assumes a
-// full-width page) - the shop has a 200px sidebar from lg up, so it stays
-// at 3 columns there and only goes to 4 once xl gives the cards room.
-export const SHOP_GRID_CLASS =
-  "grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4"
 
 interface ShopResultsProps {
   category?: string
@@ -69,7 +64,7 @@ async function ShopResults({ category, q, sort, page }: ShopResultsProps) {
       </p>
       <ProductCardGrid
         products={products}
-        className={`animate-in duration-300 fade-in-0 ${SHOP_GRID_CLASS}`}
+        className="animate-in duration-300 fade-in-0"
       />
       <Pagination
         className="mt-4"

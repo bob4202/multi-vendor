@@ -10,6 +10,7 @@ import { LinkTabs } from "@/components/common/link-tabs"
 import { PageHeader } from "@/components/common/page-header"
 import { SimplePagination } from "@/components/common/simple-pagination"
 import { SyncButton } from "@/components/portal/sync-button"
+import { ProductImage } from "@/components/product/product-image"
 import { triggerSyncAction } from "@/lib/vendor/actions"
 import { formatDateTime } from "@/lib/format"
 import { vendorAPI } from "@/lib/vendor/api"
@@ -42,7 +43,7 @@ function SyncStatus({ state }: { state: SyncState | undefined }) {
       <span className="flex items-center gap-1.5">
         <Icon
           className={
-            failed ? "size-4 text-destructive" : "size-4 text-emerald-600"
+            failed ? "size-4 text-destructive" : "size-4 text-success"
           }
         />
         {failed ? "Last sync failed" : "Last synced"}{" "}
@@ -141,6 +142,13 @@ export default async function ProductsPage({ params, searchParams }: Props) {
             const status = availability(p)
             return (
               <li key={p.id} className="flex items-center gap-3 px-4 py-3">
+                <div className="size-10 shrink-0 overflow-hidden rounded-md">
+                  <ProductImage
+                    src={p.image_urls?.[0]}
+                    alt={p.name}
+                    iconClassName="size-4"
+                  />
+                </div>
                 <div className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">
                     {p.name ?? "Unnamed product"}

@@ -55,3 +55,14 @@ export function formatTime(timestamp: string) {
     timeZone: TIME_ZONE,
   }).format(new Date(timestamp))
 }
+
+// ISO timestamp -> "just now", "12 min ago", "3 h ago"; older than a day
+// falls back to formatDateTime. Server-rendered lists refresh themselves,
+// so it doesn't go stale for long.
+export function formatRelative(timestamp: string, now = Date.now()) {
+  const minutes = Math.floor((now - new Date(timestamp).getTime()) / 60_000)
+  if (minutes < 1) return "just now"
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`
+  return formatDateTime(timestamp)
+}

@@ -17,12 +17,27 @@ export default function AdminError({
     console.error(error)
   }, [error])
 
+  // Admins are the ones who report bugs: give them something to quote.
   return (
     <EmptyState
       icon={CircleAlert}
       title="This page couldn't load"
-      description="Something went wrong talking to the server. Please try again."
-      action={<Button onClick={() => retry()}>Try again</Button>}
+      description="Something went wrong. Try again, and if it keeps happening, send the reference below to the developers."
+      action={
+        <div className="flex flex-col items-center gap-3">
+          <Button onClick={() => retry()}>Try again</Button>
+          {(error.digest || error.message) && (
+            <details className="max-w-md text-left text-xs text-muted-foreground">
+              <summary className="cursor-pointer text-center">Details</summary>
+              <p className="mt-2 font-mono break-all select-all">
+                {error.digest ? `Ref ${error.digest}` : null}
+                {error.digest && error.message ? " · " : null}
+                {error.message}
+              </p>
+            </details>
+          )}
+        </div>
+      }
     />
   )
 }

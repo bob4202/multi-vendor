@@ -7,8 +7,8 @@ type Tone = "waiting" | "good" | "bad" | "neutral"
 export const ORDER_STATUS: Record<OrderStatus, { label: string; tone: Tone }> =
   {
     awaiting_payment: { label: "Payment not finished", tone: "waiting" },
-    pending: { label: "Waiting for shop", tone: "waiting" },
-    accepted: { label: "Accepted", tone: "good" },
+    pending: { label: "Sent to shop", tone: "waiting" },
+    accepted: { label: "Confirmed", tone: "good" },
     picking: { label: "Being prepared", tone: "good" },
     ready: { label: "Ready", tone: "good" },
     out_for_delivery: { label: "Out for delivery", tone: "good" },

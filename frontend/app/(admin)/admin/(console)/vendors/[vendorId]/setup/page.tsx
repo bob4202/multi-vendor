@@ -119,7 +119,7 @@ export default async function VendorSetupPage({ params, searchParams }: Props) {
   const productSync = syncStates?.find((s) => s.resource === "product")
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div className="flex w-full max-w-3xl flex-col gap-6">
       <Button
         variant="ghost"
         size="sm"

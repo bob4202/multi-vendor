@@ -1,6 +1,7 @@
 "use client"
 
-import { ShoppingCart } from "lucide-react"
+import { useState } from "react"
+import { Plus, ShoppingCart } from "lucide-react"
 
 import { useCart } from "@/components/cart/cart-provider"
 import { QuantityStepper } from "@/components/cart/quantity-stepper"
@@ -11,11 +12,18 @@ import { cn } from "@/lib/utils"
 interface AddToCartButtonProps {
   product: Product
   size?: "sm" | "default" | "lg"
+  // Cards use "outline", so a grid of them doesn't compete with the page's
+  // one main action.
+  variant?: "default" | "outline"
   // Open the cart drawer on the first add. Off on the grid (opening a drawer
   // per card would interrupt browsing - the header badge bumps instead), on
   // for the product page on desktop where adding is the end of the journey.
   // Phones don't use the drawer (see NavCart and ProductPurchaseBar).
   openCartOnAdd?: boolean
+  // Short "Add" label for narrow places (product cards).
+  compact?: boolean
+  // Product page: choose how many before the first add.
+  pickQuantity?: boolean
   className?: string
 }
 
@@ -27,27 +35,47 @@ interface AddToCartButtonProps {
 function AddToCartButton({
   product,
   size = "default",
+  variant = "default",
   openCartOnAdd = false,
+  compact = false,
+  pickQuantity = false,
   className,
 }: AddToCartButtonProps) {
   const { getQuantity, addItem, setQuantity, setOpen } = useCart()
   const quantity = getQuantity(product.id)
+  const [picked, setPicked] = useState(1)
 
   if (quantity === 0) {
-    return (
+    const button = (
       <Button
         type="button"
         size={size}
+        variant={variant}
+        aria-label={
+          compact ? `Add ${product.name ?? "item"} to basket` : undefined
+        }
         className={cn("gap-1.5", className)}
         onClick={(event) => {
           event.stopPropagation()
-          addItem(product, 1)
+          addItem(product, pickQuantity ? picked : 1)
           if (openCartOnAdd) setOpen(true)
         }}
       >
-        <ShoppingCart />
-        Add to Cart
+        {compact ? <Plus /> : <ShoppingCart />}
+        {compact ? "Add" : "Add to basket"}
       </Button>
+    )
+    if (!pickQuantity) return button
+    return (
+      <div className="flex items-center gap-2">
+        <QuantityStepper
+          value={picked}
+          onChange={setPicked}
+          min={1}
+          className={size === "lg" ? "h-10" : undefined}
+        />
+        {button}
+      </div>
     )
   }
 
@@ -60,7 +88,7 @@ function AddToCartButton({
         size={size === "sm" ? "sm" : "default"}
         value={quantity}
         onChange={(next) => setQuantity(product.id, next)}
-        className={size === "lg" ? "h-9" : undefined}
+        className={size === "lg" ? "h-10" : undefined}
       />
     </div>
   )

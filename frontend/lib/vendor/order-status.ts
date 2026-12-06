@@ -17,32 +17,32 @@ export const ORDER_STATUS: Record<OrderStatus, StatusMeta> = {
   pending: {
     label: "New",
     action: "Mark as new",
-    tone: "bg-amber-500/15 text-amber-700 dark:text-amber-400",
+    tone: "bg-warning/15 text-warning",
   },
   accepted: {
     label: "Accepted",
     action: "Accept",
-    tone: "bg-sky-500/15 text-sky-700 dark:text-sky-400",
+    tone: "bg-info/10 text-info",
   },
   picking: {
     label: "Picking",
     action: "Start picking",
-    tone: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-400",
+    tone: "bg-info/10 text-info",
   },
   ready: {
     label: "Ready",
     action: "Mark ready",
-    tone: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
+    tone: "bg-success/15 text-success",
   },
   out_for_delivery: {
     label: "Out for delivery",
     action: "Send out for delivery",
-    tone: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-400",
+    tone: "bg-success/15 text-success",
   },
   completed: {
     label: "Completed",
     action: "Complete",
-    tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
+    tone: "bg-muted text-muted-foreground",
   },
   rejected: {
     label: "Rejected",

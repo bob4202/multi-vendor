@@ -19,7 +19,7 @@ function CollectionCodeCard({
     <Card
       className={cn(
         "animate-in duration-300 fade-in-0",
-        ready && "ring-2 ring-emerald-500/40"
+        ready && "ring-2 ring-success/40"
       )}
     >
       <CardContent className="flex flex-col items-center gap-2 text-center">
@@ -34,7 +34,7 @@ function CollectionCodeCard({
           Show this at the counter when you collect.
         </p>
         {ready && collectBy && (
-          <p className="mt-1 flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+          <p className="mt-1 flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1 text-sm font-medium text-success">
             <Clock className="size-4" />
             Collect by {formatTime(collectBy)}
           </p>
