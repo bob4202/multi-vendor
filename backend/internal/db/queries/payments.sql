@@ -210,6 +210,16 @@ SELECT * FROM payments WHERE id = sqlc.arg(id);
 -- Serialises everything that changes one payment: webhooks, job results.
 SELECT * FROM payments WHERE id = sqlc.arg(id) FOR UPDATE;
 
+-- name: LockPaymentByPaymentRef :one
+-- For refund webhooks, which carry the provider's payment reference (Stripe's
+-- payment intent) but not our payment_id: refunds made in the provider's
+-- dashboard have no metadata of ours. Scoped to the account that sent it.
+SELECT * FROM payments
+WHERE payment_account_id = sqlc.arg(payment_account_id) AND payment_ref = sqlc.arg(payment_ref)
+ORDER BY created_at DESC
+LIMIT 1
+FOR UPDATE;
+
 -- name: LockPaymentByProviderRef :one
 -- For webhooks that only carry the provider's session id.
 SELECT * FROM payments
@@ -319,18 +329,33 @@ WHERE id = sqlc.arg(id)
   AND status IN ('created', 'authorised', 'capture_failed')
 RETURNING *;
 
+-- name: InsertPaymentRefund :execrows
+-- Records one refund the provider made, from our refund job or from the
+-- provider's webhook. 0 rows = the other side already recorded this
+-- refund: don't change the total again.
+INSERT INTO payment_refunds (payment_id, refund_id, amount)
+VALUES (sqlc.arg(payment_id), sqlc.arg(refund_id), sqlc.arg(amount))
+ON CONFLICT (refund_id) DO NOTHING;
+
 -- name: SetPaymentRefundedTotal :one
--- Takes the running total refunded, not the amount of one refund: Stripe's
--- charge.refunded reports the total, and GREATEST makes the job and the
--- webhook reporting the same refund count it once.
-UPDATE payments
-SET amount_refunded = GREATEST(amount_refunded, sqlc.arg(refunded_total)::bigint),
-    status = CASE WHEN GREATEST(amount_refunded, sqlc.arg(refunded_total)::bigint) >= amount_captured
+-- Sets the refunded total to the sum of the payment's payment_refunds rows,
+-- so it's right whichever of the job and the webhook recorded each refund,
+-- and in whatever order. Run it with the payment locked, after
+-- InsertPaymentRefund. No row = the payment isn't refundable, or the sum is
+-- over what was captured.
+UPDATE payments p
+SET amount_refunded = r.total,
+    status = CASE WHEN r.total >= p.amount_captured
         THEN 'refunded' ELSE 'partially_refunded' END
-WHERE id = sqlc.arg(id)
-  AND status IN ('captured', 'partially_refunded', 'refunded')
-  AND sqlc.arg(refunded_total)::bigint <= amount_captured
-RETURNING *;
+FROM (
+    SELECT coalesce(sum(amount), 0)::bigint AS total
+    FROM payment_refunds
+    WHERE payment_id = sqlc.arg(id)
+) r
+WHERE p.id = sqlc.arg(id)
+  AND p.status IN ('captured', 'partially_refunded', 'refunded')
+  AND r.total <= p.amount_captured
+RETURNING p.*;
 
 -- name: GetRefundableAmount :one
 -- POST …/refunds: what's left to refund once refunds already queued are

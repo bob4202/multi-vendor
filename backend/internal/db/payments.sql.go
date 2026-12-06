@@ -649,6 +649,29 @@ func (q *Queries) InsertPaymentEvent(ctx context.Context, arg InsertPaymentEvent
 	return result.RowsAffected(), nil
 }
 
+const insertPaymentRefund = `-- name: InsertPaymentRefund :execrows
+INSERT INTO payment_refunds (payment_id, refund_id, amount)
+VALUES ($1, $2, $3)
+ON CONFLICT (refund_id) DO NOTHING
+`
+
+type InsertPaymentRefundParams struct {
+	PaymentID uuid.UUID `json:"payment_id"`
+	RefundID  string    `json:"refund_id"`
+	Amount    int64     `json:"amount"`
+}
+
+// Records one refund the provider made, from our refund job or from the
+// provider's webhook. 0 rows = the other side already recorded this
+// refund: don't change the total again.
+func (q *Queries) InsertPaymentRefund(ctx context.Context, arg InsertPaymentRefundParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPaymentRefund, arg.PaymentID, arg.RefundID, arg.Amount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listBranchPayments = `-- name: ListBranchPayments :many
 
 SELECT
@@ -1268,6 +1291,50 @@ func (q *Queries) LockPayment(ctx context.Context, id uuid.UUID) (Payment, error
 	return i, err
 }
 
+const lockPaymentByPaymentRef = `-- name: LockPaymentByPaymentRef :one
+SELECT id, order_id, branch_id, provider, payment_account_id, provider_ref, payment_ref, redirect_url, expires_at, status, failure_code, currency, amount_authorised, amount_captured, amount_refunded, authorised_at, captured_at, voided_at, created_at, updated_at FROM payments
+WHERE payment_account_id = $1 AND payment_ref = $2
+ORDER BY created_at DESC
+LIMIT 1
+FOR UPDATE
+`
+
+type LockPaymentByPaymentRefParams struct {
+	PaymentAccountID uuid.UUID `json:"payment_account_id"`
+	PaymentRef       *string   `json:"payment_ref"`
+}
+
+// For refund webhooks, which carry the provider's payment reference (Stripe's
+// payment intent) but not our payment_id: refunds made in the provider's
+// dashboard have no metadata of ours. Scoped to the account that sent it.
+func (q *Queries) LockPaymentByPaymentRef(ctx context.Context, arg LockPaymentByPaymentRefParams) (Payment, error) {
+	row := q.db.QueryRow(ctx, lockPaymentByPaymentRef, arg.PaymentAccountID, arg.PaymentRef)
+	var i Payment
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.BranchID,
+		&i.Provider,
+		&i.PaymentAccountID,
+		&i.ProviderRef,
+		&i.PaymentRef,
+		&i.RedirectUrl,
+		&i.ExpiresAt,
+		&i.Status,
+		&i.FailureCode,
+		&i.Currency,
+		&i.AmountAuthorised,
+		&i.AmountCaptured,
+		&i.AmountRefunded,
+		&i.AuthorisedAt,
+		&i.CapturedAt,
+		&i.VoidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const lockPaymentByProviderRef = `-- name: LockPaymentByProviderRef :one
 SELECT id, order_id, branch_id, provider, payment_account_id, provider_ref, payment_ref, redirect_url, expires_at, status, failure_code, currency, amount_authorised, amount_captured, amount_refunded, authorised_at, captured_at, voided_at, created_at, updated_at FROM payments
 WHERE provider = $1 AND provider_ref = $2
@@ -1759,26 +1826,28 @@ func (q *Queries) SetPaymentRef(ctx context.Context, arg SetPaymentRefParams) (i
 }
 
 const setPaymentRefundedTotal = `-- name: SetPaymentRefundedTotal :one
-UPDATE payments
-SET amount_refunded = GREATEST(amount_refunded, $1::bigint),
-    status = CASE WHEN GREATEST(amount_refunded, $1::bigint) >= amount_captured
+UPDATE payments p
+SET amount_refunded = r.total,
+    status = CASE WHEN r.total >= p.amount_captured
         THEN 'refunded' ELSE 'partially_refunded' END
-WHERE id = $2
-  AND status IN ('captured', 'partially_refunded', 'refunded')
-  AND $1::bigint <= amount_captured
-RETURNING id, order_id, branch_id, provider, payment_account_id, provider_ref, payment_ref, redirect_url, expires_at, status, failure_code, currency, amount_authorised, amount_captured, amount_refunded, authorised_at, captured_at, voided_at, created_at, updated_at
+FROM (
+    SELECT coalesce(sum(amount), 0)::bigint AS total
+    FROM payment_refunds
+    WHERE payment_id = $1
+) r
+WHERE p.id = $1
+  AND p.status IN ('captured', 'partially_refunded', 'refunded')
+  AND r.total <= p.amount_captured
+RETURNING p.id, p.order_id, p.branch_id, p.provider, p.payment_account_id, p.provider_ref, p.payment_ref, p.redirect_url, p.expires_at, p.status, p.failure_code, p.currency, p.amount_authorised, p.amount_captured, p.amount_refunded, p.authorised_at, p.captured_at, p.voided_at, p.created_at, p.updated_at
 `
 
-type SetPaymentRefundedTotalParams struct {
-	RefundedTotal int64     `json:"refunded_total"`
-	ID            uuid.UUID `json:"id"`
-}
-
-// Takes the running total refunded, not the amount of one refund: Stripe's
-// charge.refunded reports the total, and GREATEST makes the job and the
-// webhook reporting the same refund count it once.
-func (q *Queries) SetPaymentRefundedTotal(ctx context.Context, arg SetPaymentRefundedTotalParams) (Payment, error) {
-	row := q.db.QueryRow(ctx, setPaymentRefundedTotal, arg.RefundedTotal, arg.ID)
+// Sets the refunded total to the sum of the payment's payment_refunds rows,
+// so it's right whichever of the job and the webhook recorded each refund,
+// and in whatever order. Run it with the payment locked, after
+// InsertPaymentRefund. No row = the payment isn't refundable, or the sum is
+// over what was captured.
+func (q *Queries) SetPaymentRefundedTotal(ctx context.Context, id uuid.UUID) (Payment, error) {
+	row := q.db.QueryRow(ctx, setPaymentRefundedTotal, id)
 	var i Payment
 	err := row.Scan(
 		&i.ID,

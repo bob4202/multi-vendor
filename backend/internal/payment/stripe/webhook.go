@@ -21,7 +21,7 @@ var webhookEvents = []stripeapi.EventType{
 	stripeapi.EventTypePaymentIntentSucceeded,
 	stripeapi.EventTypePaymentIntentCanceled,
 	stripeapi.EventTypeCheckoutSessionExpired,
-	stripeapi.EventTypeChargeRefunded,
+	stripeapi.EventTypeRefundCreated,
 }
 
 // ParseWebhook checks one webhook from this account's Stripe and turns it
@@ -89,22 +89,23 @@ func (s *Stripe) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool
 			ev.PaymentRef = cs.PaymentIntent.ID
 		}
 
-	case stripeapi.EventTypeChargeRefunded:
-		var ch stripeapi.Charge
-		if err := json.Unmarshal(e.Data.Raw, &ch); err != nil {
-			return payment.Event{}, false, fmt.Errorf("stripe webhook %s: decode charge: %w", e.ID, err)
+	case stripeapi.EventTypeRefundCreated:
+		var rf stripeapi.Refund
+		if err := json.Unmarshal(e.Data.Raw, &rf); err != nil {
+			return payment.Event{}, false, fmt.Errorf("stripe webhook %s: decode refund: %w", e.ID, err)
 		}
-		// A charge made by a PaymentIntent carries a copy of its metadata
-		// (checked in test mode), so payment_id is here too.
-		metadata = ch.Metadata
+		// One refund, made by our refund job or in the shop's Stripe
+		// dashboard. rf.ID is what Refund returned to the job, so the two
+		// count it once (payment_refunds). A refund that didn't go through
+		// isn't money back.
+		if rf.Status == stripeapi.RefundStatusFailed || rf.Status == stripeapi.RefundStatusCanceled || rf.PaymentIntent == nil {
+			return payment.Event{}, false, nil
+		}
+		metadata = rf.Metadata
 		ev.Kind = payment.EventRefunded
-		ev.ProviderRef = ch.ID
-		if ch.PaymentIntent != nil {
-			ev.PaymentRef = ch.PaymentIntent.ID
-		}
-		// The running total refunded on this charge, not just this refund
-		// (webhook.go stores it with SetPaymentRefundedTotal).
-		ev.Amount = ch.AmountRefunded
+		ev.PaymentRef = rf.PaymentIntent.ID
+		ev.RefundRef = rf.ID
+		ev.RefundAmount = rf.Amount
 
 	default:
 		return payment.Event{}, false, nil
@@ -115,6 +116,11 @@ func (s *Stripe) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool
 	// and an error would only make Stripe resend it for days.
 	id, err := uuid.Parse(metadata["payment_id"])
 	if err != nil {
+		// A refund carries no metadata of ours: applyEvent finds the
+		// payment by its payment intent instead.
+		if ev.Kind == payment.EventRefunded {
+			return ev, true, nil
+		}
 		return payment.Event{}, false, nil
 	}
 	ev.PaymentID = id

@@ -263,6 +263,15 @@ CREATE TABLE payment_events (
     PRIMARY KEY (provider, event_id)
 );
 
+-- One row per refund the provider made (PAY-27, migration 0014).
+CREATE TABLE payment_refunds (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payment_id UUID NOT NULL REFERENCES payments(id) ON DELETE RESTRICT,
+    refund_id  TEXT NOT NULL UNIQUE,   -- the provider's id (Stripe re_…)
+    amount     BIGINT NOT NULL CHECK (amount > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Work for the provider, done by one worker (FOR UPDATE SKIP LOCKED).
 CREATE TABLE payment_jobs (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -461,7 +470,7 @@ Use **Stripe Checkout** (hosted page) with a manually captured PaymentIntent, vi
 | `checkout.session.expired`                 | `expired`                    |                                                                      |
 | `payment_intent.canceled`                  | `voided`                     | Confirms our void, or Stripe dropping an expired hold                |
 | `payment_intent.succeeded`                 | `captured`                   | Confirms our capture                                                 |
-| `charge.refunded`                          | `refunded`                   | `amount_refunded`: the running total. The charge carries a copy of the PaymentIntent's metadata |
+| `refund.created`                           | `refunded`                   | one refund: its id and amount. No metadata of ours, so the payment is found by `payment_intent` (= `payments.payment_ref`), within the account that sent it. `failed` / `canceled` refunds are ignored |
 
 `payment_id` comes from the object's metadata. Everything else returns 200 and is ignored, including events with no `payment_id` of ours (payments the shop takes some other way on the same Stripe account). Use one line item for the whole order, not one per product: the amount is what matters, and substitutions change lines after payment anyway.
 
@@ -478,6 +487,10 @@ Stripe errors that can never succeed become `payment`'s errors, so the jobs work
 | Refund  | `charge_already_refunded`, disputed, unexpected state, `resource_missing`, **no code** (uncaptured) | `ErrNotRefundable` |
 
 Checked in test mode: two refund errors arrive with no code at all, so the docs' code list isn't enough. Error text keeps only Stripe's code and message: Stripe's own `Error()` is the whole JSON response, client secret included.
+
+### How the refunded total is kept
+
+Two writers report each refund: the refund job (after `provider.Refund` returns the refund's id) and the provider's `refund.created` webhook. They can arrive in either order, and either can be retried. Both do the same thing, with the payment locked: insert the refund into `payment_refunds` (`ON CONFLICT (refund_id) DO NOTHING`), and only if that inserted a row, set `payments.amount_refunded` to the **sum** of the payment's refunds (`SetPaymentRefundedTotal`). The second writer finds the refund already there and changes nothing, so a refund is counted once whatever the order. A refund made in the provider's dashboard only arrives by webhook and is counted the same way. The refund job always marks itself done, even when the webhook got there first. Tests: `internal/payment/refund_race_test.go` (each order of job and webhook, two refunds in one batch, dashboard refunds).
 
 ### Handling a webhook
 
@@ -580,7 +593,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 - [x] F4 Vendor payment card and badges, `capture_failed` warning, `RefundDialog`, history lines. List badges light up once the list sends `payment` (PAY-21)
 - [x] B15b After a failed charge: `POST …/payment/retry`, and `ready → cancelled` with a void (PAY-20)
 - [x] F4b Portal buttons "Try charging again" and "Cancel order" on a failed charge (F8)
-- [ ] B13b Delivery bookable at most 5 days ahead (PAY-22)
+- [x] B13b Delivery bookable at most 5 days ahead (PAY-22)
 - [ ] F5 Price breakdown: held, charged, refunded
 
 ### Phase 4: Stripe
@@ -591,7 +604,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 - [ ] B19 Mark an account `invalid` on auth errors; hide card at checkout while it is
 - [ ] B20 Reconcile job for sessions stuck in `created` for 10+ minutes
 - [ ] B21 Admin read-only `GET /v1/admin/vendors/{id}/payments` and the "needs attention" item
-- [ ] F6 Vendor Payments settings page; admin read-only status
+- [x] F6 Vendor Payments settings page (F9); admin read-only status still to do (B21)
 - [ ] B22 End-to-end with a test key, `stripe listen` and the test cards: connect, pay, fail, 3-D Secure, abandon, reject, substitute then capture, refund, change keys while a payment is held
 
 ### Phase 5: going live
