@@ -78,7 +78,12 @@ type Event struct {
 	ProviderRef string    // which session/intent
 	PaymentRef  string    // the charge reference Capture/Void/Refund need
 	Amount      int64
-	Raw         []byte
+	// Refunded events: the one refund this event is about. RefundRef is the
+	// same id Provider.Refund returns, so the job and the webhook count it
+	// once. Amount is still the provider's running total.
+	RefundRef    string
+	RefundAmount int64
+	Raw          []byte
 }
 
 type Credentials struct {

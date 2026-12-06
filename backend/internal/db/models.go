@@ -328,6 +328,14 @@ type PaymentJob struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type PaymentRefund struct {
+	ID        uuid.UUID          `json:"id"`
+	PaymentID uuid.UUID          `json:"payment_id"`
+	RefundID  string             `json:"refund_id"`
+	Amount    int64              `json:"amount"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type PlatformAdmin struct {
 	ID               uuid.UUID          `json:"id"`
 	Email            string             `json:"email"`

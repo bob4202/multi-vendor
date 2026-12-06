@@ -81,10 +81,10 @@ func (s *Service) claimJobs(ctx context.Context) error {
 
 }
 
-// refundJob gives the job's amount back to the customer, then adds it to the
-// payment's refunded total and marks the job done, in one transaction. The
-// total is read from the locked payment, not the job: two refunds claimed in
-// the same batch would both see the same old total, and one would be lost.
+// refundJob gives the job's amount back to the customer, then records the
+// refund and marks the job done, in one transaction. The refund is recorded
+// under the provider's refund id, so if the webhook already recorded it, it
+// isn't counted again; the refunded total is the sum of the recorded refunds.
 // The job id is the idempotency key, so a retry never pays out twice.
 func (s *Service) refundJob(ctx context.Context, job db.ClaimDuePaymentJobsRow) error {
 	if job.PaymentRef == nil {
@@ -124,10 +124,19 @@ func (s *Service) refundJob(ctx context.Context, job db.ClaimDuePaymentJobsRow) 
 		return err
 	}
 
-	total := payment.AmountRefunded + *job.Amount
-	_, err = q.SetPaymentRefundedTotal(ctx, db.SetPaymentRefundedTotalParams{RefundedTotal: total, ID: payment.ID})
+	inserted, err := q.InsertPaymentRefund(ctx, db.InsertPaymentRefundParams{
+		PaymentID: payment.ID,
+		Amount:    *job.Amount,
+		RefundID:  refundRef,
+	})
 	if err != nil {
 		return err
+	}
+	if inserted == 1 {
+		_, err = q.SetPaymentRefundedTotal(ctx, payment.ID)
+		if err != nil {
+			return err
+		}
 	}
 	if err := q.MarkPaymentJobDone(ctx, db.MarkPaymentJobDoneParams{ProviderRef: &refundRef, ID: job.ID}); err != nil {
 		return err

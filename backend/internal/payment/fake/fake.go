@@ -191,6 +191,9 @@ type webhookBody struct {
 	ProviderRef string `json:"provider_ref"`
 	PaymentRef  string `json:"payment_ref"`
 	Amount      int64  `json:"amount"`
+	// Refunded events: the one refund, as Refund returned it.
+	RefundRef    string `json:"refund_ref"`
+	RefundAmount int64  `json:"refund_amount"`
 }
 
 func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, error) {
@@ -203,8 +206,18 @@ func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, 
 	if err := json.Unmarshal(body, &b); err != nil {
 		return payment.Event{}, false, fmt.Errorf("fake: bad body: %w", err)
 	}
-	pid, err := uuid.Parse(b.PaymentID)
-	if err != nil || b.ID == "" {
+	// Like Stripe's refund.created, a refund may carry only the payment
+	// ref (a refund made outside our app): no payment_id needed then.
+	refundByRef := payment.EventKind(b.Kind) == payment.EventRefunded && b.PaymentID == "" && b.PaymentRef != ""
+	var pid uuid.UUID
+	if !refundByRef {
+		var err error
+		pid, err = uuid.Parse(b.PaymentID)
+		if err != nil {
+			return payment.Event{}, false, errors.New("fake: missing id or payment_id")
+		}
+	}
+	if b.ID == "" {
 		return payment.Event{}, false, errors.New("fake: missing id or payment_id")
 	}
 
@@ -217,7 +230,7 @@ func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, 
 	}
 
 	// Handy defaults, so a hand-written test webhook can leave the refs out.
-	if b.ProviderRef == "" {
+	if b.ProviderRef == "" && !refundByRef {
 		b.ProviderRef = "fake_" + pid.String()
 	}
 	if b.PaymentRef == "" {
@@ -225,13 +238,15 @@ func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, 
 	}
 
 	return payment.Event{
-		ID:          b.ID,
-		Kind:        payment.EventKind(b.Kind),
-		PaymentID:   pid,
-		ProviderRef: b.ProviderRef,
-		PaymentRef:  b.PaymentRef,
-		Amount:      b.Amount,
-		Raw:         body, // already valid JSON, so it fits payment_events.payload
+		ID:           b.ID,
+		Kind:         payment.EventKind(b.Kind),
+		PaymentID:    pid,
+		ProviderRef:  b.ProviderRef,
+		PaymentRef:   b.PaymentRef,
+		Amount:       b.Amount,
+		RefundRef:    b.RefundRef,
+		RefundAmount: b.RefundAmount,
+		Raw:          body, // already valid JSON, so it fits payment_events.payload
 	}, true, nil
 }
 

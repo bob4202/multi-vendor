@@ -105,14 +105,24 @@ func TestParseWebhook(t *testing.T) {
 			wantOK: true,
 		},
 		{
-			name: "refund → refunded with the running total",
-			typ:  "charge.refunded",
+			name: "refund (ours or from the dashboard) → refunded, found by its payment intent",
+			typ:  "refund.created",
 			object: map[string]any{
-				"id": "ch_1", "object": "charge", "metadata": meta, "payment_intent": "pi_1",
-				"amount": 1000, "amount_refunded": 700, // e.g. 300 earlier + 400 now
+				"id": "re_1", "object": "refund", "payment_intent": "pi_1",
+				"amount": 400, "status": "succeeded",
 			},
-			want:   payment.Event{Kind: payment.EventRefunded, PaymentID: pid, ProviderRef: "ch_1", PaymentRef: "pi_1", Amount: 700},
+			want:   payment.Event{Kind: payment.EventRefunded, PaymentRef: "pi_1", RefundRef: "re_1", RefundAmount: 400},
 			wantOK: true,
+		},
+		{
+			name:   "refund that failed → ignored",
+			typ:    "refund.created",
+			object: map[string]any{"id": "re_2", "object": "refund", "payment_intent": "pi_1", "amount": 400, "status": "failed"},
+		},
+		{
+			name:   "charge.refunded (only a running total) → ignored",
+			typ:    "charge.refunded",
+			object: map[string]any{"id": "ch_1", "object": "charge", "metadata": meta, "payment_intent": "pi_1", "amount_refunded": 700},
 		},
 		{
 			name:   "session completed → ignored (the hold comes from the intent)",

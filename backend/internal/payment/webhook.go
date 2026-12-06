@@ -78,7 +78,17 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.queries.WithTx(tx)
 
-	p, err := q.LockPayment(ctx, ev.PaymentID)
+	var p db.Payment
+	if ev.PaymentID == uuid.Nil && ev.PaymentRef != "" {
+		// A refund made in the provider's dashboard carries no payment_id
+		// of ours, only the provider's payment reference.
+		p, err = q.LockPaymentByPaymentRef(ctx, db.LockPaymentByPaymentRefParams{
+			PaymentAccountID: accountID,
+			PaymentRef:       &ev.PaymentRef,
+		})
+	} else {
+		p, err = q.LockPayment(ctx, ev.PaymentID)
+	}
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
@@ -128,7 +138,7 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 	case EventVoided:
 		_, err = q.MarkPaymentVoided(ctx, p.ID)
 	case EventRefunded:
-		_, err = q.SetPaymentRefundedTotal(ctx, db.SetPaymentRefundedTotalParams{ID: p.ID, RefundedTotal: ev.Amount})
+		err = s.applyRefunded(ctx, q, p, ev)
 	}
 	// No row back = the event is stale or out of order for this payment's
 	// status (see payments.sql): it's recorded, nothing else changes.
@@ -140,6 +150,27 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// applyRefunded records one refund, then sets the refunded total from all
+// recorded refunds. If the refund job already recorded this refund, nothing
+// changes. An event without a refund id can't be counted safely, so it's
+// recorded and ignored.
+func (s *Service) applyRefunded(ctx context.Context, q *db.Queries, p db.Payment, ev Event) error {
+	if ev.RefundRef == "" || ev.RefundAmount <= 0 {
+		s.logger.Warn("refund webhook without a refund id or amount ignored", "payment_id", p.ID, "event_id", ev.ID)
+		return nil
+	}
+	inserted, err := q.InsertPaymentRefund(ctx, db.InsertPaymentRefundParams{
+		PaymentID: p.ID,
+		RefundID:  ev.RefundRef,
+		Amount:    ev.RefundAmount,
+	})
+	if err != nil || inserted == 0 {
+		return err
+	}
+	_, err = q.SetPaymentRefundedTotal(ctx, p.ID)
+	return err
 }
 
 // applyAuthorised records the hold and sends the order to the shop with a

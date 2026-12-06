@@ -86,7 +86,7 @@ func TestWebhookEventsAreHandled(t *testing.T) {
 	}
 	objects := map[stripeapi.EventType]map[string]any{
 		stripeapi.EventTypeCheckoutSessionExpired: {"id": "cs_1", "object": "checkout.session", "metadata": meta},
-		stripeapi.EventTypeChargeRefunded:         {"id": "ch_1", "object": "charge", "metadata": meta, "payment_intent": "pi_1", "amount_refunded": 100},
+		stripeapi.EventTypeRefundCreated:          {"id": "re_1", "object": "refund", "payment_intent": "pi_1", "amount": 100, "status": "succeeded"},
 	}
 
 	for _, typ := range webhookEvents {
