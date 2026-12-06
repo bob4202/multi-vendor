@@ -3,6 +3,7 @@ package payment
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -77,4 +78,21 @@ func (s *Service) WithConnect(appEnv, publicWebhookBaseURL string) *Service {
 	s.appEnv = appEnv
 	s.publicWebhookBaseURL = publicWebhookBaseURL
 	return s
+}
+
+// markAccountInvalid turns card payments off for an account whose key the provider refused. Other errors are ignored.
+func (s *Service) markAccountInvalid(ctx context.Context, accountID uuid.UUID, cause error) error {
+	if errors.Is(cause, ErrInvalidCredentials) {
+		msg := "Stripe rejected the key (revoked, rolled or missing a permission). Connect a new key."
+		_, err := s.queries.MarkVendorPaymentAccountInvalid(ctx, db.MarkVendorPaymentAccountInvalidParams{
+			ID:        accountID,
+			LastError: &msg,
+		})
+		if err != nil {
+			return fmt.Errorf("mark payment account invalid: %w", err)
+		}
+		s.logger.Warn("payment account marked invalid", "account_id", accountID, "cause", cause)
+	}
+
+	return nil
 }

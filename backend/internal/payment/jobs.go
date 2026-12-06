@@ -230,6 +230,9 @@ func (s *Service) voidJob(ctx context.Context, job db.ClaimDuePaymentJobsRow) er
 // is no reference) give up straight away; anything else (network trouble,
 // provider outage) is retried with a growing wait until retryDelays runs out.
 func (s *Service) failOrRetry(ctx context.Context, job db.ClaimDuePaymentJobsRow, jobErr error) {
+	if err := s.markAccountInvalid(ctx, job.AccountID, jobErr); err != nil {
+		s.logger.Error("marking payment account invalid", "account_id", job.AccountID, "error", err)
+	}
 	message := jobErr.Error()
 	permanent := isPermanentJobError(jobErr)
 	if giveUp(job.Attempts, jobErr) {
@@ -330,7 +333,8 @@ func isPermanentJobError(err error) bool {
 		errors.Is(err, errNoPaymentRef) ||
 		errors.Is(err, errInvalidAmount) ||
 		errors.Is(err, ErrNotRefundable) ||
-		errors.Is(err, ErrRefundTooLarge)
+		errors.Is(err, ErrRefundTooLarge) ||
+		errors.Is(err, ErrInvalidCredentials)
 }
 
 // giveUp decides whether a failed job stops for good. attempts already

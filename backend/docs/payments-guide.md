@@ -601,7 +601,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 - [x] B16 `internal/payment/stripe` adapter with a client per vendor key (table in "Stripe implementation")
 - [x] B17 Stripe `Connector`: verify key, register and delete webhook
 - [x] B18 `GET/PUT/DELETE /v1/vendor/payments`, `ManagePayments` permission for owners, key encryption with `crypto.SecretBox`
-- [ ] B19 Mark an account `invalid` on auth errors; hide card at checkout while it is
+- [x] B19 Mark an account `invalid` on auth errors (401/403 from any call); hide card at checkout while it is (PAY-28)
 - [ ] B20 Reconcile job for sessions stuck in `created` for 10+ minutes
 - [ ] B21 Admin read-only `GET /v1/admin/vendors/{id}/payments` and the "needs attention" item
 - [x] F6 Vendor Payments settings page (F9); admin read-only status still to do (B21)

@@ -53,8 +53,12 @@ func TestStripeErrorMapping(t *testing.T) {
 		{"refund: code is per call (already captured means nothing here)", opRefund, fakeStripeErr(stripeapi.ErrorCodeChargeAlreadyCaptured, ""), nil},
 		{"unknown Stripe code is retried", opCapture, fakeStripeErr(stripeapi.ErrorCodeRateLimit, ""), nil},
 		{"not a Stripe error (network) is retried", opCapture, errors.New("connection reset"), nil},
+		{"revoked key (401)", opCapture, &stripeapi.Error{HTTPStatusCode: 401}, payment.ErrInvalidCredentials},
+		{"missing permission (403)", opRefund, &stripeapi.Error{HTTPStatusCode: 403}, payment.ErrInvalidCredentials},
+		{"checkout: revoked key", opCreateSession, &stripeapi.Error{HTTPStatusCode: 401}, payment.ErrInvalidCredentials},
+		{"rate limited (429) is retried", opCapture, &stripeapi.Error{HTTPStatusCode: 429}, nil},
 	}
-	ours := []error{payment.ErrNotCapturable, payment.ErrAlreadyCaptured, payment.ErrNotRefundable, payment.ErrRefundTooLarge}
+	ours := []error{payment.ErrNotCapturable, payment.ErrAlreadyCaptured, payment.ErrNotRefundable, payment.ErrRefundTooLarge, payment.ErrInvalidCredentials}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
