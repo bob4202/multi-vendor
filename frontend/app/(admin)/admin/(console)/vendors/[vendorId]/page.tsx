@@ -1,10 +1,11 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, Plus, Store, Users } from "lucide-react"
+import { ArrowLeft, CreditCard, Plus, Store, Users } from "lucide-react"
 
 import { EmptyState } from "@/components/common/empty-state"
 import { PageHeader } from "@/components/common/page-header"
+import { PaymentAccountCard } from "@/components/portal/payment-account-card"
 import { ResendInviteButton } from "@/components/admin/resend-invite-button"
 import { SyncStatus } from "@/components/admin/sync-status"
 import { VendorStatusButton } from "@/components/admin/vendor-status-button"
@@ -66,7 +67,10 @@ export default async function AdminVendorPage({
   params: Promise<{ vendorId: string }>
 }) {
   const { vendorId } = await params
-  const vendor = await adminAPI.getVendor(vendorId)
+  const [vendor, payments] = await Promise.all([
+    adminAPI.getVendor(vendorId),
+    adminAPI.getVendorPayments(vendorId).catch(() => undefined),
+  ])
   if (!vendor) notFound()
 
   const hasOwner = vendor.users.some((u) => u.role === "owner")
@@ -118,6 +122,28 @@ export default async function AdminVendorPage({
           </>
         }
       />
+
+      <section className="mb-6 flex flex-col gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Card payments
+        </h2>
+        {payments === undefined ? (
+          <p className="text-sm text-muted-foreground">
+            Couldn&apos;t load the payment account. Reload to try again.
+          </p>
+        ) : payments === null ? (
+          <EmptyState
+            icon={CreditCard}
+            title="Card payments aren't set up"
+            description="The owner connects their payment key from the vendor portal. Until then, the shop can't take orders."
+            className="rounded-xl border py-6"
+          />
+        ) : (
+          <div className="max-w-xl">
+            <PaymentAccountCard account={payments} />
+          </div>
+        )}
+      </section>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card className="min-w-0">

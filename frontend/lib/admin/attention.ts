@@ -11,14 +11,26 @@ interface KindMeta {
 }
 
 export const ATTENTION_KIND: Record<AttentionKind, KindMeta> = {
-  sync_failed: { label: "Sync failed", rank: 0, tone: "critical" },
-  account_locked: { label: "Locked out", rank: 1, tone: "critical" },
-  vendor_without_owner: { label: "No owner", rank: 2, tone: "warning" },
-  invite_expired: { label: "Invite expired", rank: 3, tone: "warning" },
-  invite_pending: { label: "Invite pending", rank: 4, tone: "info" },
-  no_store_details: { label: "No store details", rank: 5, tone: "warning" },
-  no_storefront_key: { label: "No storefront key", rank: 6, tone: "warning" },
-  never_synced: { label: "Never synced", rank: 7, tone: "info" },
+  payment_account_invalid: {
+    label: "Card payments off",
+    rank: 0,
+    tone: "critical",
+  },
+  sync_failed: { label: "Sync failed", rank: 1, tone: "critical" },
+  account_locked: { label: "Locked out", rank: 2, tone: "critical" },
+  vendor_without_owner: { label: "No owner", rank: 3, tone: "warning" },
+  invite_expired: { label: "Invite expired", rank: 4, tone: "warning" },
+  invite_pending: { label: "Invite pending", rank: 5, tone: "info" },
+  no_store_details: { label: "No store details", rank: 6, tone: "warning" },
+  no_storefront_key: { label: "No storefront key", rank: 7, tone: "warning" },
+  never_synced: { label: "Never synced", rank: 8, tone: "info" },
+}
+
+// A kind added to the API before this list knows it: shown, not a crash.
+const UNKNOWN_KIND: KindMeta = { label: "Needs a look", rank: 99, tone: "info" }
+
+export function kindMeta(kind: string): KindMeta {
+  return ATTENTION_KIND[kind as AttentionKind] ?? UNKNOWN_KIND
 }
 
 export interface AttentionGroup {
@@ -60,7 +72,7 @@ export function groupAttention(items: AttentionItem[]): AttentionGroup[] {
   return [...groups.entries()]
     .map(([key, list]) => {
       const sorted = [...list].sort(
-        (a, b) => ATTENTION_KIND[a.kind].rank - ATTENTION_KIND[b.kind].rank
+        (a, b) => kindMeta(a.kind).rank - kindMeta(b.kind).rank
       )
       const top = sorted[0]
       return {
@@ -74,7 +86,6 @@ export function groupAttention(items: AttentionItem[]): AttentionGroup[] {
     })
     .sort(
       (a, b) =>
-        ATTENTION_KIND[a.items[0].kind].rank -
-        ATTENTION_KIND[b.items[0].kind].rank
+        kindMeta(a.items[0].kind).rank - kindMeta(b.items[0].kind).rank
     )
 }
