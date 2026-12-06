@@ -162,6 +162,12 @@ func (s *Service) newSession(ctx context.Context, order db.Order, cp CheckoutPar
 	if err != nil {
 		// The row stays 'created' without a redirect URL;
 		// ExpireStalePaymentSessions closes it on the next attempt.
+		if errors.Is(err, ErrInvalidCredentials) {
+			if markErr := s.markAccountInvalid(ctx, account.ID, err); markErr != nil {
+				return CheckoutReturn{}, markErr
+			}
+			return CheckoutReturn{}, ErrProviderNotSetup
+		}
 		return CheckoutReturn{}, fmt.Errorf("create %s session for payment %s: %w", account.Provider, payment.ID, err)
 	}
 

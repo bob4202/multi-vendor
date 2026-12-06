@@ -3,6 +3,7 @@ package stripe
 import (
 	"errors"
 	"fmt"
+	"net/http"
 
 	stripeapi "github.com/stripe/stripe-go/v87"
 
@@ -12,9 +13,10 @@ import (
 // The calls whose errors we map. The same Stripe code can mean different
 // things for each, e.g. amount_too_large on a capture vs a refund.
 const (
-	opCapture = "capture"
-	opVoid    = "void"
-	opRefund  = "refund"
+	opCapture       = "capture"
+	opVoid          = "void"
+	opRefund        = "refund"
+	opCreateSession = "create checkout session"
 )
 
 // stripeError turns an error from a Stripe call into what the jobs worker
@@ -28,6 +30,10 @@ func stripeError(op string, err error) error {
 	var se *stripeapi.Error
 	if !errors.As(err, &se) {
 		return fmt.Errorf("stripe: %s: %w", op, err)
+	}
+	// 401 and 403 are not retried, they mean the key is revoked or lacks permission.
+	if se.HTTPStatusCode == http.StatusUnauthorized || se.HTTPStatusCode == http.StatusForbidden {
+		return fmt.Errorf("stripe: %s: %w", op, payment.ErrInvalidCredentials)
 	}
 	if mapped := mapStripeError(op, se); mapped != nil {
 		return fmt.Errorf("stripe: %s: %s: %w", op, se.Code, mapped)
@@ -89,6 +95,7 @@ func mapStripeError(op string, se *stripeapi.Error) error {
 			}
 		}
 	}
+
 	return nil
 }
 

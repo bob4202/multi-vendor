@@ -3,7 +3,6 @@ package stripe
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -90,7 +89,7 @@ func (s *Stripe) CreateSession(ctx context.Context, in payment.SessionInput) (pa
 
 	result, err := s.client.V1CheckoutSessions.Create(ctx, param)
 	if err != nil {
-		return payment.Session{}, fmt.Errorf("stripe: create checkout session: %w", err)
+		return payment.Session{}, stripeError(opCreateSession, err)
 	}
 
 	return payment.Session{
