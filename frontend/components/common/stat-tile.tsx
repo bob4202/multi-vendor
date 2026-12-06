@@ -27,14 +27,14 @@ function StatTile({
         <Icon
           className={cn(
             "size-4",
-            tone === "warning" && "text-amber-600 dark:text-amber-400"
+            tone === "warning" && "text-warning"
           )}
         />
       </div>
       <div
         className={cn(
           "text-3xl font-semibold tracking-tight tabular-nums",
-          tone === "warning" && "text-amber-700 dark:text-amber-400"
+          tone === "warning" && "text-warning"
         )}
       >
         {value}

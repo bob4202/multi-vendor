@@ -74,7 +74,7 @@ function ProductGallery({ images, alt, className }: ProductGalleryProps) {
             aria-current={index === selected}
             onClick={() => api?.scrollTo(index)}
             className={cn(
-              "size-16 shrink-0 overflow-hidden rounded-lg ring-2 ring-offset-2 ring-offset-background transition-all outline-none focus-visible:ring-ring",
+              "size-16 shrink-0 overflow-hidden rounded-lg ring-2 ring-offset-2 ring-offset-background transition-[box-shadow,opacity] outline-none focus-visible:ring-ring",
               index === selected
                 ? "ring-primary"
                 : "opacity-60 ring-transparent hover:opacity-100"

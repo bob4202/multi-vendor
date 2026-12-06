@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Geist, Geist_Mono } from "next/font/google"
+import { Figtree, Fraunces, Geist_Mono } from "next/font/google"
 
 import "./globals.css"
 import { CartProvider } from "@/components/cart/cart-provider"
@@ -7,7 +7,14 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { config } from "@/lib/config"
 import { cn } from "@/lib/utils"
 
-const geist = Geist({ subsets: ["latin"], variable: "--font-sans" })
+const fontSans = Figtree({ subsets: ["latin"], variable: "--font-sans" })
+
+// Headings: a soft, warm serif, like a shop sign.
+const fontSerif = Fraunces({
+  subsets: ["latin"],
+  variable: "--font-serif",
+  axes: ["SOFT", "opsz"],
+})
 
 const fontMono = Geist_Mono({
   subsets: ["latin"],
@@ -34,8 +41,9 @@ export default function RootLayout({
       className={cn(
         "antialiased",
         fontMono.variable,
+        fontSerif.variable,
         "font-sans",
-        geist.variable
+        fontSans.variable
       )}
     >
       <body>

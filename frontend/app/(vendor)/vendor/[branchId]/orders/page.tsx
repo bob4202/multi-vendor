@@ -1,5 +1,5 @@
 import type { Metadata } from "next"
-import { Inbox } from "lucide-react"
+import { CircleCheck, Inbox } from "lucide-react"
 
 import { EmptyState } from "@/components/common/empty-state"
 import { FindByCode } from "@/components/vendor/find-by-code"
@@ -17,7 +17,8 @@ const FILTERS: { value: OrderListFilter; label: string; empty: string }[] = [
   {
     value: "active",
     label: "To do",
-    empty: "No orders waiting. New orders show up here automatically.",
+    empty:
+      "No orders waiting. New ones appear here by themselves, with a sound.",
   },
   { value: "done", label: "Done", empty: "No finished orders yet." },
   { value: "all", label: "All", empty: "No orders yet." },
@@ -70,12 +71,21 @@ export default async function OrdersPage({ params, searchParams }: Props) {
       />
 
       {orders.data.length === 0 ? (
-        <EmptyState
-          icon={Inbox}
-          title="Nothing here"
-          description={filter.empty}
-          className="rounded-xl border"
-        />
+        filter.value === "active" ? (
+          <EmptyState
+            icon={CircleCheck}
+            title="All caught up"
+            description={filter.empty}
+            className="rounded-xl border [&_svg]:text-success"
+          />
+        ) : (
+          <EmptyState
+            icon={Inbox}
+            title="Nothing here"
+            description={filter.empty}
+            className="rounded-xl border"
+          />
+        )
       ) : (
         <OrderList orders={orders.data} branchId={branchId} />
       )}

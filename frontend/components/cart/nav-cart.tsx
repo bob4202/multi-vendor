@@ -13,13 +13,13 @@ import { Button } from "@/components/ui/button"
 // render the same markup.
 export function NavCart() {
   const { totalItems, setOpen } = useCart()
-  const label = `Open cart, ${totalItems} items`
+  const label = `Open basket, ${totalItems} ${totalItems === 1 ? "item" : "items"}`
   const badge = totalItems > 0 && (
     <Badge
       // Re-keyed on the count so every add/remove replays the pop -
       // the grid's only feedback that an add landed.
       key={totalItems}
-      className="absolute -top-1 -right-1 h-5 min-w-5 animate-in justify-center rounded-full bg-red-600 px-1.5 text-xs text-white tabular-nums duration-200 zoom-in-50"
+      className="absolute -top-1 -right-1 h-5 min-w-5 animate-in justify-center rounded-full bg-primary px-1.5 text-xs text-primary-foreground tabular-nums duration-200 zoom-in-50"
     >
       {totalItems > 99 ? "99+" : totalItems}
     </Badge>

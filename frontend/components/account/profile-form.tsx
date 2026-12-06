@@ -58,7 +58,7 @@ function ProfileForm({ customer }: { customer: Customer }) {
           Save
         </Button>
         {state.ok && !pending && (
-          <span className="flex animate-in items-center gap-1 text-sm text-emerald-600 fade-in-0 dark:text-emerald-400">
+          <span className="flex animate-in items-center gap-1 text-sm text-success fade-in-0">
             <Check className="size-4" />
             Saved
           </span>

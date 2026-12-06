@@ -30,7 +30,7 @@ function CollectByBadge({
         "inline-flex items-center gap-1 text-xs font-medium",
         overdue
           ? "text-destructive"
-          : "text-violet-700 dark:text-violet-400",
+          : "text-info",
         className
       )}
     >

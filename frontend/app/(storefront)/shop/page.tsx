@@ -5,7 +5,6 @@ import { Container } from "@/components/layout/container"
 import { ProductCardGrid } from "@/components/product/product-card"
 import { CategoryNav } from "@/components/shop/category-nav"
 import {
-  SHOP_GRID_CLASS,
   SHOP_PAGE_SIZE,
   ShopResults,
 } from "@/components/shop/shop-results"
@@ -83,7 +82,6 @@ function ShopResultsSkeleton() {
       <ProductCardGrid
         isLoading
         skeletonCount={SHOP_PAGE_SIZE / 2}
-        className={SHOP_GRID_CLASS}
       />
     </div>
   )

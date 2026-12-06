@@ -58,8 +58,12 @@ function VendorStatusButton({
 
   return (
     <>
-      <Button variant="destructive" onClick={() => setConfirming(true)}>
-        Deactivate
+      <Button
+        variant="outline"
+        className="shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        onClick={() => setConfirming(true)}
+      >
+        Deactivate vendor
       </Button>
       <AlertDialog
         open={confirming}

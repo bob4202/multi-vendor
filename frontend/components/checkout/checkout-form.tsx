@@ -10,7 +10,14 @@ import {
 } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CircleAlert, Info, Loader2, ShoppingBag } from "lucide-react"
+import {
+  CircleAlert,
+  Info,
+  Loader2,
+  Lock,
+  ShoppingBag,
+  Store,
+} from "lucide-react"
 
 import {
   placeOrder,
@@ -41,6 +48,7 @@ import {
   deliveryFee,
   deliversTo,
   looksLikePostcode,
+  nextOpeningLabel,
   upcomingOpenDays,
 } from "@/lib/fulfilment"
 import { rememberPayingOrder } from "@/lib/cart"
@@ -169,8 +177,27 @@ function CheckoutForm({
       : undefined
 
   const placing = pending || state.status === "ok"
-  const canSubmit =
-    available.length > 0 && !belowMin && canFulfil && termsAccepted
+  // The one thing stopping payment, shown right by the pay button / swipe
+  // rather than left for the customer to work out from a greyed-out button.
+  const blockReason: React.ReactNode =
+    available.length === 0 ? (
+      "Nothing in your basket is available right now."
+    ) : !canFulfil ? (
+      isDelivery ? (
+        "There are no delivery days available right now."
+      ) : (
+        "Collection has closed for today. Choose delivery instead."
+      )
+    ) : belowMin ? (
+      <>
+        Delivery needs a minimum order of <Price pence={delivery.min_order} />.
+        Add <Price pence={delivery.min_order - subtotal} /> more
+        {collectionOpen ? ", or choose collection." : "."}
+      </>
+    ) : !termsAccepted ? (
+      "Tick the box above to agree to the terms."
+    ) : null
+  const canSubmit = blockReason === null
 
   // Rendered twice: in the summary card from md up, and in the bar pinned
   // to the bottom on phones. Both follow the same state, so whichever is
@@ -185,13 +212,13 @@ function CheckoutForm({
       error={fieldError("terms")}
       label={
         <>
-          I agree to the{" "}
+          I agree to the shop&apos;s{" "}
           <Link
             href="/terms"
             target="_blank"
             className="underline underline-offset-4"
           >
-            terms
+            terms of sale
           </Link>
         </>
       }
@@ -247,7 +274,7 @@ function CheckoutForm({
                   ? "Not available from this shop"
                   : collectionOpen
                     ? `Order by ${formatTime(today!.last_order_at)}`
-                    : "Closed for today",
+                    : `Closed for today${nextOpeningLabel(branch) ? ` · ${nextOpeningLabel(branch)}` : ""}`,
                 disabled: !collectionOpen,
               },
               {
@@ -307,6 +334,18 @@ function CheckoutForm({
         <CheckoutSection
           step={3}
           title="Your details"
+          summary={
+            customer?.name && customer.email && customer.phone
+              ? `${customer.name} · ${customer.email} · ${customer.phone}`
+              : undefined
+          }
+          forceOpen={
+            !!(
+              fieldError("customer_name") ||
+              fieldError("customer_email") ||
+              fieldError("customer_phone")
+            )
+          }
           description={
             customer ? undefined : (
               <>
@@ -515,16 +554,16 @@ function CheckoutForm({
             total={total}
           />
 
-          {belowMin && (
-            <p className="text-xs text-muted-foreground">
-              Delivery needs a minimum order of{" "}
-              <Price pence={delivery.min_order} />. Add{" "}
-              <Price pence={delivery.min_order - subtotal} /> more, or choose
-              collection.
-            </p>
-          )}
-
           {termsField("terms", "max-md:hidden")}
+
+          {blockReason && state.status !== "error" && (
+            <Alert className="animate-in fade-in-0 max-md:hidden">
+              <Info />
+              <AlertDescription className="text-foreground">
+                {blockReason}
+              </AlertDescription>
+            </Alert>
+          )}
 
           {state.status === "error" && (
             <Alert variant="destructive" className="animate-in fade-in-0">
@@ -557,10 +596,33 @@ function CheckoutForm({
               </>
             )}
           </Button>
-          <p className="text-center text-xs text-muted-foreground">
-            Pay by card on the next page. The amount is held on your card and
-            only taken when your order is ready, after any changes.
+          <p className="flex items-start justify-center gap-1.5 text-center text-xs text-muted-foreground">
+            <Lock className="mt-px size-3.5 shrink-0" />
+            <span>
+              Secure card payment on the next page. We only hold the amount now,
+              and take it when your order is ready, after any changes.
+            </span>
           </p>
+
+          <div className="flex items-start gap-3 rounded-lg bg-muted/60 p-3 text-sm">
+            <Store className="mt-0.5 size-4 shrink-0 text-primary" />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-medium">{branch.name}</span>
+              {branch.address.line1 && (
+                <span className="text-muted-foreground">
+                  {[branch.address.line1, branch.address.postcode]
+                    .filter(Boolean)
+                    .join(", ")}
+                </span>
+              )}
+              <a
+                href={`tel:${branch.phone.replace(/\s+/g, "")}`}
+                className="w-fit font-medium text-primary underline-offset-4 hover:underline"
+              >
+                {branch.phone}
+              </a>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -570,15 +632,15 @@ function CheckoutForm({
         total={total}
       >
         {termsField("terms-mobile")}
-        {belowMin ? (
-          <p className="text-xs text-muted-foreground">
-            Add <Price pence={delivery.min_order - subtotal} /> more for
-            delivery, or choose collection.
+        {state.status === "error" ? (
+          <p className="animate-in text-sm text-destructive fade-in-0">
+            {state.message}
           </p>
         ) : (
-          state.status === "error" && (
-            <p className="animate-in text-xs text-destructive fade-in-0">
-              {state.message}
+          blockReason && (
+            <p className="flex animate-in items-start gap-1.5 text-sm fade-in-0">
+              <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+              <span>{blockReason}</span>
             </p>
           )
         )}

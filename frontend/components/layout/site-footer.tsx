@@ -32,13 +32,13 @@ function SiteFooter() {
         </div>
 
         <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium">Support</h3>
+          <h3 className="text-sm font-medium">Help</h3>
           <nav className="flex flex-col gap-2">
-            <Link href="/contact" className="text-sm text-muted-foreground hover:text-foreground">
-              Contact
+            <Link href="/about" className="text-sm text-muted-foreground hover:text-foreground">
+              Opening hours &amp; contact
             </Link>
-            <Link href="/faq" className="text-sm text-muted-foreground hover:text-foreground">
-              FAQ
+            <Link href="/account" className="text-sm text-muted-foreground hover:text-foreground">
+              Your orders
             </Link>
           </nav>
         </div>
@@ -46,11 +46,8 @@ function SiteFooter() {
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">Legal</h3>
           <nav className="flex flex-col gap-2">
-            <Link href="/privacy" className="text-sm text-muted-foreground hover:text-foreground">
-              Privacy Policy
-            </Link>
             <Link href="/terms" className="text-sm text-muted-foreground hover:text-foreground">
-              Terms of Service
+              Terms of sale
             </Link>
           </nav>
         </div>

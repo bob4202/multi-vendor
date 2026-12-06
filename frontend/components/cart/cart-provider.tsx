@@ -79,14 +79,16 @@ function CartProvider({ branchId, children }: CartProviderProps) {
     setReady(true)
   }, [branchId])
 
+  // Wait for `ready`: on the load commit `items` is still the empty initial
+  // state, and saving it would overwrite the stored cart.
   useEffect(() => {
-    if (!loadedKey.current) return
+    if (!ready || !loadedKey.current) return
     try {
       sessionStorage.setItem(loadedKey.current, JSON.stringify(items))
     } catch {
       // ignore - privacy mode / storage disabled
     }
-  }, [items])
+  }, [items, ready])
 
   const addItem = useCallback((product: Product, quantity = 1) => {
     setItems((current) => {

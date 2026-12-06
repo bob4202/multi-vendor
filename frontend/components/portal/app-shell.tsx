@@ -47,7 +47,7 @@ function AppShell({
 
   return (
     <div className="min-h-svh lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <aside className="sticky top-0 hidden h-svh flex-col gap-6 border-r bg-muted/30 p-4 lg:flex">
+      <aside className="sticky top-0 hidden h-svh flex-col gap-6 border-r bg-sidebar p-4 lg:flex">
         <div className="flex items-center justify-between">
           {brand}
           <ThemeToggle />
@@ -87,7 +87,8 @@ function AppShell({
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-          {children}
+          {/* Capped so tables and forms don't stretch across a wide screen. */}
+          <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>
       </div>
     </div>

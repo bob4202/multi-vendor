@@ -27,9 +27,14 @@ function FeaturedProducts({ products }: FeaturedProductsProps) {
           <ArrowRight className="size-4" />
         </Link>
       </div>
+      {/* Phones: a swipeable row running to the screen edge, with the next
+          card peeking in so it's clearly scrollable (same pattern as
+          CartSuggestions). From sm: the same grid and card size as
+          Products below. */}
       <ProductCardGrid
         products={products}
-        className="grid-cols-2 md:grid-cols-4"
+        showFeaturedBadge={false}
+        className="-mx-4 auto-cols-[44%] grid-flow-col grid-cols-none snap-x snap-mandatory scroll-px-4 [scrollbar-width:none] overflow-x-auto px-4 *:snap-start sm:mx-0 sm:auto-cols-auto sm:grid-flow-row sm:snap-none sm:overflow-visible sm:px-0"
       />
     </section>
   )

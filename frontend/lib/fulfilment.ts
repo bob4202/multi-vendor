@@ -1,3 +1,4 @@
+import { formatDateLabel, formatPrice } from "@/lib/format"
 import type { BranchInfo } from "@/types/branch"
 
 // Display-side copies of the backend's rules (internal/store/fulfillment.go).
@@ -33,6 +34,10 @@ export function upcomingOpenDays(
   const today = todayIn(branch.timezone)
   const start = new Date(`${today}T00:00:00Z`)
 
+  // Once last orders have passed (or the shop is shut today) there's no
+  // time left to pick a same-day order, so today isn't offered.
+  const skipToday = sameDayClosed(branch)
+
   const days: OrderDay[] = []
   for (
     let offset = 0;
@@ -46,7 +51,8 @@ export function upcomingOpenDays(
 
     const closure = closures.get(date)
     const open = closure ? !closure.closed : openWeekdays.has(isoWeekday)
-    if (open) days.push({ date, isToday: offset === 0 })
+    if (open && !(offset === 0 && skipToday))
+      days.push({ date, isToday: offset === 0 })
   }
   return days
 }
@@ -74,4 +80,51 @@ export function deliveryFee(branch: BranchInfo, subtotal: number) {
   const { fee, free_over } = branch.fulfilment.delivery
   if (free_over !== null && subtotal >= free_over) return 0
   return fee
+}
+
+// Same-day ordering is over for today. Only known for branches that offer
+// collection (collection_today carries the last-orders time).
+// shortcut: delivery shares collection's cut-off and the API still accepts
+// today; move to an API-side delivery cut-off (see api.md) when it exists.
+export function sameDayClosed(branch: BranchInfo) {
+  return (
+    branch.fulfilment.collection.enabled && !branch.collection_today?.accepting
+  )
+}
+
+// Opening hours for a date (YYYY-MM-DD), closures first; null = closed.
+export function hoursOn(branch: BranchInfo, date: string) {
+  const closure = branch.closures.find((c) => c.date === date)
+  if (closure) {
+    if (closure.closed) return null
+    if (closure.open && closure.close)
+      return { open: closure.open, close: closure.close }
+  }
+  const d = new Date(`${date}T00:00:00Z`)
+  const day = d.getUTCDay() === 0 ? 7 : d.getUTCDay()
+  const h = branch.opening_hours.find((h) => h.day === day)
+  return h ? { open: h.open, close: h.close } : null
+}
+
+// "Opens Mon 7 Dec at 08:00" for when the shop has stopped taking orders
+// today; null when nothing is open within the next week.
+export function nextOpeningLabel(branch: BranchInfo) {
+  const next = upcomingOpenDays(branch, 7, 7).find((d) => !d.isToday)
+  if (!next) return null
+  const hours = hoursOn(branch, next.date)
+  return `Opens ${formatDateLabel(next.date)}${hours ? ` at ${hours.open}` : ""}`
+}
+
+// "£3.99 · free over £50 · £20 minimum" (nothing for a missing part).
+export function deliveryTerms(branch: BranchInfo) {
+  const { fee, free_over, min_order } = branch.fulfilment.delivery
+  // "£50", not "£50.00", for round thresholds.
+  const money = (p: number) => formatPrice(p)?.replace(/\.00$/, "")
+  return [
+    fee === 0 ? "Free" : money(fee),
+    free_over !== null && fee > 0 && `free over ${money(free_over)}`,
+    min_order > 0 && `${money(min_order)} minimum`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
 }

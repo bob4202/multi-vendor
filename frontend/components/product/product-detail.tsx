@@ -69,7 +69,7 @@ function ProductDetail({ product }: ProductDetailProps) {
       <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-12">
         <ProductGallery images={image_urls} alt={name} className="min-w-0" />
 
-        <div className="flex min-w-0 animate-in flex-col gap-5 duration-300 fade-in-0 slide-in-from-bottom-2">
+        <div className="flex min-w-0 animate-in flex-col gap-5 self-start duration-300 fade-in-0 slide-in-from-bottom-2 md:sticky md:top-20">
           {(deleted || unavailable || is_upsell) && (
             <div className="flex flex-wrap gap-1">
               {deleted && <Badge variant="destructive">Removed</Badge>}
@@ -99,7 +99,12 @@ function ProductDetail({ product }: ProductDetailProps) {
           {/* Hidden on mobile - the sticky purchase bar takes over there. */}
           <div className="hidden md:block">
             {purchasable ? (
-              <AddToCartButton product={product} size="lg" openCartOnAdd />
+              <AddToCartButton
+                product={product}
+                size="lg"
+                openCartOnAdd
+                pickQuantity
+              />
             ) : (
               <p className="text-sm text-muted-foreground">
                 {deleted
@@ -114,7 +119,7 @@ function ProductDetail({ product }: ProductDetailProps) {
           <div className="flex flex-col gap-2">
             <h2 className="text-sm font-semibold">Description</h2>
             <p className="text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
-              {description ?? "No description provided."}
+              {description ?? "No description yet."}
             </p>
           </div>
         </div>

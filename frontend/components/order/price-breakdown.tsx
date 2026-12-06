@@ -37,7 +37,7 @@ function PriceBreakdown({
             {typeof delivery === "string" ? (
               <span>{delivery}</span>
             ) : delivery === 0 ? (
-              <span className="font-medium text-emerald-600 dark:text-emerald-400">
+              <span className="font-medium text-success">
                 Free
               </span>
             ) : (

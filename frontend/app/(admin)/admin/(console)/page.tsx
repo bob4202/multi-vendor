@@ -8,18 +8,20 @@ import { AttentionList } from "@/components/admin/attention-list"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { adminAPI } from "@/lib/admin/api"
+import { groupAttention } from "@/lib/admin/attention"
 import { formatDateTime } from "@/lib/format"
 
 export const metadata: Metadata = { title: { absolute: "Overview | Admin" } }
 
 export default async function AdminOverviewPage() {
   const { counts, attention, recent_activity } = await adminAPI.overview()
+  const needing = groupAttention(attention).length
 
   return (
     <>
       <PageHeader
         title="Overview"
-        description="How the platform is doing, and what needs someone to act."
+        description="What needs someone to act, then how the platform is doing."
         actions={
           <Button
             nativeButton={false}
@@ -31,42 +33,49 @@ export default async function AdminOverviewPage() {
         }
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatTile
-          label="Active vendors"
-          value={counts.active_vendors}
-          icon={Store}
-          href="/admin/vendors"
-        />
-        <StatTile
-          label="Branches live"
-          value={`${counts.live_branches} / ${counts.active_branches}`}
-          hint="Storefront key issued and products synced"
-          icon={Radio}
-        />
-        <StatTile
-          label="Pending invites"
-          value={counts.pending_invites}
-          icon={MailWarning}
-          tone={counts.pending_invites > 0 ? "warning" : "default"}
-        />
-        <StatTile
-          label="Failed syncs"
-          value={counts.failed_syncs}
-          icon={CircleAlert}
-          tone={counts.failed_syncs > 0 ? "warning" : "default"}
-        />
-      </div>
-
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>Needs attention</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <AttentionList items={attention} />
-          </CardContent>
-        </Card>
+        <div className="flex min-w-0 flex-col gap-6">
+          {/* What needs someone first; platform health underneath. */}
+          <Card className="min-w-0">
+            <CardHeader>
+              <CardTitle className="text-lg">
+                {needing === 0
+                  ? "Nothing needs you"
+                  : `${needing} ${needing === 1 ? "shop needs" : "shops need"} you`}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <AttentionList items={attention} />
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatTile
+              label="Active vendors"
+              value={counts.active_vendors}
+              icon={Store}
+              href="/admin/vendors"
+            />
+            <StatTile
+              label="Branches live"
+              value={`${counts.live_branches} / ${counts.active_branches}`}
+              hint="Storefront key issued and products synced"
+              icon={Radio}
+            />
+            <StatTile
+              label="Pending invites"
+              value={counts.pending_invites}
+              icon={MailWarning}
+              tone={counts.pending_invites > 0 ? "warning" : "default"}
+            />
+            <StatTile
+              label="Failed syncs"
+              value={counts.failed_syncs}
+              icon={CircleAlert}
+              tone={counts.failed_syncs > 0 ? "warning" : "default"}
+            />
+          </div>
+        </div>
 
         <Card className="min-w-0">
           <CardHeader>

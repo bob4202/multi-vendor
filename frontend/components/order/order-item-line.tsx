@@ -57,7 +57,7 @@ function OrderItemLine({ item }: { item: OrderItem }) {
       lineTotal={item.line_total}
       detail={
         item.status === "awaiting_customer" && (
-          <span className="flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
+          <span className="flex items-center gap-1 font-medium text-warning">
             <Hourglass className="size-3.5" />
             Out of stock - waiting for your answer above
           </span>

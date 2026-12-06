@@ -69,10 +69,10 @@ function SubstitutionCard({
   }
 
   return (
-    <Card className="animate-in border-amber-500/50 bg-amber-500/5 duration-300 fade-in-0 slide-in-from-top-2">
+    <Card className="animate-in border-warning/50 bg-warning/5 duration-300 fade-in-0 slide-in-from-top-2">
       <CardContent className="flex flex-col gap-4">
         <div className="flex items-start gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
             <PackageX className="size-5" />
           </span>
           <div className="flex min-w-0 flex-col gap-0.5">

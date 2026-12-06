@@ -50,22 +50,23 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 ## Features
 
 **Storefront** (one deployment per branch)
-- Shop with categories, search, sorting and a featured row; product pages with gallery and related products
-- Cart per branch, with suggestions; checkout for same-day collection or delivery, prices re-checked by the API
+- Home page with the shop's collection and delivery terms up front; About page with hours, contact and delivery areas
+- Shop with categories, search, sorting and a featured row; product pages with gallery, quantity picker and related products
+- Basket per branch, with suggestions and progress towards the delivery minimum and free delivery; checkout for same-day collection or delivery, prices re-checked by the API
 - Customer accounts with email-code sign-in and order history
 - Live order page (SSE): accept countdown, collection code, substitution answers, email and Web Push updates
 - Card payment on the provider's hosted page; the shop only sees an order once the card is held
 
 **Vendor portal** (`/vendor`)
 - Owners, managers and staff with their own logins and roles
-- Live order queue with accept countdown and new-order sound; status changes with full history
+- Live order queue with accept countdown, new-order sound and overdue flags; status changes with full history
 - Collection hand-over by code, substitutions, automatic no-shows
 - Card payment status on each order, refunds (owners and managers), and a block on handing over an order whose card couldn't be charged, with "Try charging again" and "Cancel order" on it
 - Store details, opening hours and closures; products with inventory sync status and "Sync now"
 
 **Platform admin** (`/admin`)
 - Onboarding wizard: vendor, branch and inventory connection, store details, owner invite, storefront key, first sync
-- Vendors, branches and people; overview of what needs attention (failed syncs, missing setup, stuck invites)
+- Vendors (active / deactivated), branches and people; overview of what needs attention (card payments off, failed syncs, missing setup, stuck invites)
 - Every admin action is recorded with who did it
 
 ## How it fits together
@@ -92,7 +93,8 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 - Logging and error tracking (Sentry, plus shipping the API's JSON logs)
 - Platform billing: monthly fees and/or a per-order cut, payouts via Stripe Connect
 - Product search by PLU or barcode
-- `/categories` and `/about` pages
+- Product size and price per kg, vendor dashboard, vendor product availability toggle, API-side delivery cut-off (contracts under "Proposed" in api.md)
+- Privacy policy page (needed before launch), Contact and FAQ
 - Fix ESLint (eslint 10 doesn't work with the React plugin in eslint-config-next)
 
 ## License
