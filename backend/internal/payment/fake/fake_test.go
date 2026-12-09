@@ -219,3 +219,78 @@ func TestConnector(t *testing.T) {
 		t.Fatalf("verify: %+v %v", info, err)
 	}
 }
+
+func TestCheckSessionStillOpen(t *testing.T) {
+	p := newFake(t)
+	ref := newSession(t, p, 2450)
+
+	ev, ok, err := p.CheckSession(context.Background(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatalf("a session nobody paid should be still open, got %+v", ev)
+	}
+}
+
+func TestCheckSessionOutcomes(t *testing.T) {
+	for _, kind := range []payment.EventKind{payment.EventAuthorised, payment.EventFailed, payment.EventExpired} {
+		t.Run(string(kind), func(t *testing.T) {
+			p := newFake(t)
+			ref := newSession(t, p, 2450)
+			fake.SetSessionOutcome(ref, kind)
+
+			ev, ok, err := p.CheckSession(context.Background(), ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !ok {
+				t.Fatal("want an event, got still open")
+			}
+			if ev.Kind != kind || ev.Amount != 2450 || ev.ProviderRef != ref || ev.ID == "" {
+				t.Fatalf("unexpected event: %+v", ev)
+			}
+			// Capture later needs PaymentRef, and the event must point at our payment.
+			if ev.PaymentRef != ref || "fake_"+ev.PaymentID.String() != ref {
+				t.Fatalf("refs don't line up: %+v", ev)
+			}
+		})
+	}
+}
+
+func TestCheckSessionPaidThenCapture(t *testing.T) {
+	p := newFake(t)
+	ref := newSession(t, p, 2450)
+	fake.SetSessionOutcome(ref, payment.EventAuthorised)
+
+	ev, _, err := p.CheckSession(context.Background(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The PaymentRef from the check is the one Capture takes.
+	if err := p.Capture(context.Background(), ev.PaymentRef, 2450, "cap-1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckSessionUnknown(t *testing.T) {
+	p := newFake(t)
+	if _, _, err := p.CheckSession(context.Background(), "fake_nope"); err == nil {
+		t.Fatal("want an error for a session that doesn't exist")
+	}
+}
+
+func TestCheckSessionProviderDown(t *testing.T) {
+	p := newFake(t)
+	ref := newSession(t, p, 2450)
+	fake.SetSessionOutcome(ref, payment.EventAuthorised)
+	fake.FailNext(errors.New("provider down"))
+
+	if _, _, err := p.CheckSession(context.Background(), ref); err == nil {
+		t.Fatal("want the injected error")
+	}
+	// The next round works again.
+	if _, ok, err := p.CheckSession(context.Background(), ref); err != nil || !ok {
+		t.Fatalf("second check: ok=%v err=%v", ok, err)
+	}
+}
