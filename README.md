@@ -14,13 +14,19 @@ Needs Go, Node, Docker and `psql`.
 ```sh
 make setup        # first time: .env files with generated secrets, deps, database, demo data
 make dev          # Postgres, API (air live reload) and Next dev server
+make dev-tunnel   # same, behind an ngrok tunnel so Stripe webhooks reach the API
 make reset        # wipe the local database and reseed fresh demo data (asks first)
+make e2e          # browser tests on a throwaway database (stop make dev first)
 make help         # all targets: env, migrate, seed, admin, sqlc, typecheck, ...
 ```
 
 `make setup` creates `backend/.env` and `frontend/.env` from their `.env.example` files. It generates `APP_ENCRYPTION_KEY` and `ADMIN_API_KEY`, and points the local storefront at the demo Stratford branch (`BRANCH_ID`, `STOREFRONT_KEY`). It never overwrites a value you've already set, so it's safe to run again. Use `make env` to do just the `.env` part.
 
 **CI** (GitHub Actions) runs on every pull request: gofmt, generated sqlc code up to date, `go vet`, build, migrations and `go test -race` against Postgres, and the frontend typecheck. `make test` and `make typecheck` run the same tests locally (integration tests need `DATABASE_URL`).
+
+**Browser tests** (Playwright, `frontend/e2e/`): `make e2e` creates a fresh `ecommerce_e2e` database, seeds it, and starts the API with the fake payment provider plus a production build of the frontend on port 3100, then runs the tests. Your dev database isn't touched. It needs port 8080 free, because the fake payment page is served from there. First time only: `cd frontend && npx playwright install chromium`. Not in CI yet.
+
+**Testing real Stripe payments locally:** set `NGROK_DOMAIN` in `backend/.env` to your free static ngrok domain and add `stripe` to `PAYMENT_PROVIDERS`, then run `make dev-tunnel`. It fills in `PUBLIC_WEBHOOK_BASE_URL` for you. Requests show up at http://127.0.0.1:4040.
 
 `make reset` deletes everything in the local database and seeds it again. It asks you to type the database name (`FORCE=1 make reset` skips that) and refuses any database that isn't on localhost. Branch IDs and keys change on a reset, so it updates `frontend/.env` too; restart `make dev` afterwards.
 
