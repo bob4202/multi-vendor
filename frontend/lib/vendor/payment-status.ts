@@ -1,4 +1,4 @@
-import type { OrderPayment, PaymentStatus } from "@/types/vendor"
+import type { OrderPayment, OrderStatus, PaymentStatus } from "@/types/vendor"
 
 // How the vendor portal shows a card payment. The API decides what can
 // happen to it; this only says how to show it.
@@ -48,4 +48,19 @@ export function refundableAmount(payment: OrderPayment | null | undefined) {
 // The order can't leave the shop: the API answers 409 to these.
 export function handoverBlocked(payment: OrderPayment | null | undefined) {
   return payment?.status === "capture_failed"
+}
+
+// The card is still held after the order moved on (ready, handed over,
+// rejected, cancelled): a capture or a void is queued and the worker will
+// change the payment within a few seconds, without the order changing.
+export function paymentSettling(
+  status: OrderStatus,
+  payment: OrderPayment | null | undefined
+) {
+  return (
+    payment?.status === "authorised" &&
+    status !== "pending" &&
+    status !== "accepted" &&
+    status !== "picking"
+  )
 }

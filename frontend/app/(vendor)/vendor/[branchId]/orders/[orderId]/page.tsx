@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { AcceptCountdown } from "@/components/vendor/accept-countdown"
+import { AutoRefresh } from "@/components/vendor/auto-refresh"
 import { CaptureFailedAlert } from "@/components/vendor/capture-failed-alert"
 import { LiveOrders } from "@/components/vendor/live-orders"
 import { CollectByBadge } from "@/components/vendor/collect-by-badge"
@@ -21,7 +22,7 @@ import { RetryChargeButton } from "@/components/vendor/retry-charge-button"
 import { PageHeader } from "@/components/common/page-header"
 import { formatDateTime } from "@/lib/format"
 import { vendorAPI } from "@/lib/vendor/api"
-import { handoverBlocked } from "@/lib/vendor/payment-status"
+import { handoverBlocked, paymentSettling } from "@/lib/vendor/payment-status"
 import { requireBranch } from "@/lib/vendor/session"
 
 export const metadata: Metadata = { title: "Order" }
@@ -68,6 +69,12 @@ export default async function OrderPage({ params, searchParams }: Props) {
   // The card couldn't be charged. The API already drops the handover steps
   // from next_statuses and offers "Cancel order" instead.
   const blocked = handoverBlocked(order.payment)
+  // A revoked key fails every charge: point at Payments instead of "try
+  // again". Only users who can see Payments get the link.
+  const account =
+    blocked && session.permissions.view_payments
+      ? await vendorAPI.getPaymentAccount().catch(() => null)
+      : null
   // Owners and managers. Until /me sends refund_orders, fall back to the
   // role; the API enforces it either way.
   const canRefund =
@@ -78,6 +85,11 @@ export default async function OrderPage({ params, searchParams }: Props) {
       {back}
       {/* Shows the customer's substitution answers as they arrive. */}
       <LiveOrders branchId={branchId} fallbackMs={30_000} />
+      {/* Payment changes don't touch the order, so the live stream stays
+          quiet: refresh until the queued capture or void lands. */}
+      {paymentSettling(order.status, order.payment) && (
+        <AutoRefresh intervalMs={5_000} />
+      )}
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-3">
@@ -114,6 +126,11 @@ export default async function OrderPage({ params, searchParams }: Props) {
       {blocked && (
         <CaptureFailedAlert
           amount={order.total}
+          paymentsHref={
+            account?.status === "invalid"
+              ? `/vendor/${branchId}/payments`
+              : undefined
+          }
           action={
             session.permissions.update_order_status && (
               <RetryChargeButton

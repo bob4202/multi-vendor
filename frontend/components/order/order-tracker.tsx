@@ -49,7 +49,7 @@ function OrderTracker({
   const [order, setOrder] = useState(initialOrder)
   const finished = isFinished(order.status)
   const awaitingPayment = order.status === "awaiting_payment"
-  const { clear } = useCart()
+  const { clear, ready: cartReady } = useCart()
 
   // A declined card doesn't change the order itself, so the live stream
   // stays quiet: poll while we wait to hear how the payment went.
@@ -62,11 +62,12 @@ function OrderTracker({
     return () => window.clearInterval(timer)
   }, [awaitingPayment, paymentReturn, order.id])
 
-  // Paid: the basket this tab paid with can go now.
+  // Paid: the basket this tab paid with can go now. Wait for the cart to
+  // load from storage first, or loading would put the items back.
   useEffect(() => {
-    if (awaitingPayment || unpaid(order)) return
+    if (!cartReady || awaitingPayment || unpaid(order)) return
     if (takePayingOrder(order.id)) clear()
-  }, [awaitingPayment, order, clear])
+  }, [cartReady, awaitingPayment, order, clear])
 
   useLive<Order>({
     url: `/orders/${order.id}/events`,
