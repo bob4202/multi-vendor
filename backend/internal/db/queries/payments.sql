@@ -525,3 +525,21 @@ WHERE j.status = 'failed'
        OR (j.created_at, j.id) < (sqlc.narg(cursor_created_at), sqlc.narg(cursor_id)::uuid))
 ORDER BY j.created_at DESC, j.id DESC
 LIMIT sqlc.arg(page_limit)::int;
+
+-- name: ListPaymentsToReconcile :many
+-- Card payments still waiting for their webhook: created more than
+-- min_age_minutes ago, with a provider session to ask about. Each row
+-- carries its account's provider and key, so the reconcile job can build
+-- the provider and call CheckSession. Read-only: applyEvent makes any
+-- change, guarded by the payment's status. Invalid accounts are included
+-- on purpose: rare, and their check just fails until the payment deadline
+-- (a new key can't help yet, see MV-7).
+SELECT p.id, p.order_id, p.provider, p.payment_account_id, p.provider_ref,
+    a.live, a.secret_key_enc
+FROM payments p
+JOIN vendor_payment_accounts a ON a.id = p.payment_account_id
+WHERE p.status = 'created'
+  AND p.provider_ref IS NOT NULL
+  AND p.created_at <= now() - make_interval(mins => sqlc.arg(min_age_minutes)::int)
+ORDER BY p.created_at
+LIMIT sqlc.arg(batch_size)::int;

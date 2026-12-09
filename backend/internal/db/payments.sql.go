@@ -1104,6 +1104,68 @@ func (q *Queries) ListPaymentsForOrder(ctx context.Context, orderID uuid.UUID) (
 	return items, nil
 }
 
+const listPaymentsToReconcile = `-- name: ListPaymentsToReconcile :many
+SELECT p.id, p.order_id, p.provider, p.payment_account_id, p.provider_ref,
+    a.live, a.secret_key_enc
+FROM payments p
+JOIN vendor_payment_accounts a ON a.id = p.payment_account_id
+WHERE p.status = 'created'
+  AND p.provider_ref IS NOT NULL
+  AND p.created_at <= now() - make_interval(mins => $1::int)
+ORDER BY p.created_at
+LIMIT $2::int
+`
+
+type ListPaymentsToReconcileParams struct {
+	MinAgeMinutes int32 `json:"min_age_minutes"`
+	BatchSize     int32 `json:"batch_size"`
+}
+
+type ListPaymentsToReconcileRow struct {
+	ID               uuid.UUID `json:"id"`
+	OrderID          uuid.UUID `json:"order_id"`
+	Provider         string    `json:"provider"`
+	PaymentAccountID uuid.UUID `json:"payment_account_id"`
+	ProviderRef      *string   `json:"provider_ref"`
+	Live             bool      `json:"live"`
+	SecretKeyEnc     []byte    `json:"secret_key_enc"`
+}
+
+// Card payments still waiting for their webhook: created more than
+// min_age_minutes ago, with a provider session to ask about. Each row
+// carries its account's provider and key, so the reconcile job can build
+// the provider and call CheckSession. Read-only: applyEvent makes any
+// change, guarded by the payment's status. Invalid accounts are included
+// on purpose: rare, and their check just fails until the payment deadline
+// (a new key can't help yet, see MV-7).
+func (q *Queries) ListPaymentsToReconcile(ctx context.Context, arg ListPaymentsToReconcileParams) ([]ListPaymentsToReconcileRow, error) {
+	rows, err := q.db.Query(ctx, listPaymentsToReconcile, arg.MinAgeMinutes, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPaymentsToReconcileRow
+	for rows.Next() {
+		var i ListPaymentsToReconcileRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.Provider,
+			&i.PaymentAccountID,
+			&i.ProviderRef,
+			&i.Live,
+			&i.SecretKeyEnc,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRetiredPaymentAccountWebhooks = `-- name: ListRetiredPaymentAccountWebhooks :many
 SELECT a.id, a.provider, a.live, a.secret_key_enc, a.webhook_id
 FROM vendor_payment_accounts a

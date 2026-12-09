@@ -3,9 +3,11 @@ package stripe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	stripeapi "github.com/stripe/stripe-go/v87"
 
 	"ecommerce/backend/internal/payment"
@@ -96,6 +98,56 @@ func (s *Stripe) CreateSession(ctx context.Context, in payment.SessionInput) (pa
 		ProviderRef: result.ID,
 		RedirectURL: result.URL,
 	}, nil
+}
+
+// CheckSession looks up a Checkout Session whose webhook never came and says
+// what the webhook would have: the same rules as ParseWebhook, so the hold
+// only counts once the payment intent is really waiting to be captured.
+func (s *Stripe) CheckSession(ctx context.Context, sessionID string) (payment.Event, bool, error) {
+	params := &stripeapi.CheckoutSessionRetrieveParams{}
+	params.AddExpand("payment_intent") // otherwise only its id comes back
+	cs, err := s.client.V1CheckoutSessions.Retrieve(ctx, sessionID, params)
+	if err != nil {
+		return payment.Event{}, false, stripeError(opCheckSession, err)
+	}
+	pi := cs.PaymentIntent // nil until the customer has tried to pay
+
+	var kind payment.EventKind
+	var amount int64
+	switch cs.Status {
+	case stripeapi.CheckoutSessionStatusOpen:
+		return payment.Event{}, false, nil // the customer can still pay
+	case stripeapi.CheckoutSessionStatusExpired:
+		kind = payment.EventExpired
+	case stripeapi.CheckoutSessionStatusComplete:
+		// Same rule as amount_capturable_updated in ParseWebhook.
+		if pi == nil || pi.Status != stripeapi.PaymentIntentStatusRequiresCapture || pi.AmountCapturable <= 0 {
+			// Finished at Stripe but no hold yet (e.g. still being
+			// confirmed): nothing to apply, look again next round.
+			return payment.Event{}, false, nil
+		}
+		kind = payment.EventAuthorised
+		amount = pi.AmountCapturable
+	default:
+		return payment.Event{}, false, fmt.Errorf("stripe: %s %s: unknown status %q", opCheckSession, sessionID, cs.Status)
+	}
+
+	paymentID, err := uuid.Parse(cs.Metadata["payment_id"])
+	if err != nil {
+		return payment.Event{}, false, fmt.Errorf("stripe: %s %s: no payment_id: %w", opCheckSession, sessionID, err)
+	}
+	ev := payment.Event{
+		// Session plus outcome: a repeat check is deduped in payment_events.
+		ID:          "check_" + cs.ID + "_" + string(kind),
+		Kind:        kind,
+		PaymentID:   paymentID,
+		ProviderRef: cs.ID,
+		Amount:      amount,
+	}
+	if pi != nil {
+		ev.PaymentRef = pi.ID // what Capture and Void need later
+	}
+	return ev, true, nil
 }
 
 func (s *Stripe) Capture(ctx context.Context, ref string, amount int64, idemKey string) error {

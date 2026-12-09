@@ -25,6 +25,9 @@ type charge struct {
 	capturedAmount   int64 // amount captured so far (0 = not captured yet)
 	refundedAmount   int64
 	voided           bool
+	// What became of the checkout session, for CheckSession. Empty means
+	// the customer hasn't finished paying yet (still open).
+	outcome payment.EventKind
 }
 
 // The service builds a brand new Fake for every call, so the "provider's
@@ -52,6 +55,19 @@ func Reset() {
 	charges = map[string]*charge{}
 	done = map[string]string{}
 	failNext = nil
+}
+
+// SetSessionOutcome decides what CheckSession will report for a session:
+// payment.EventAuthorised (paid), EventFailed or EventExpired. Tests use it
+// to play a customer whose webhook got lost.
+func SetSessionOutcome(ref string, kind payment.EventKind) {
+	mu.Lock()
+	defer mu.Unlock()
+	c, ok := charges[ref]
+	if !ok {
+		panic("fake: SetSessionOutcome for unknown session " + ref) // a bug in the test
+	}
+	c.outcome = kind
 }
 
 // takeFailure returns the injected error once. The caller must hold mu.
@@ -100,6 +116,38 @@ func (f *Fake) CreateSession(ctx context.Context, in payment.SessionInput) (paym
 		ProviderRef: ref,
 		RedirectURL: "http://localhost:8080/fake-pay/" + ref + "?" + back.Encode(),
 	}, nil
+}
+
+func (f *Fake) CheckSession(ctx context.Context, sessionID string) (payment.Event, bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	if err := takeFailure(); err != nil {
+		return payment.Event{}, false, err
+	}
+
+	c, ok := charges[sessionID]
+	if !ok {
+		return payment.Event{}, false, fmt.Errorf("fake check session %s: no such session", sessionID)
+	}
+	if c.outcome == "" {
+		return payment.Event{}, false, nil // still open: nothing to apply yet
+	}
+
+	// CreateSession made the ref from our payment id, so read it back.
+	pid, err := uuid.Parse(strings.TrimPrefix(sessionID, "fake_"))
+	if err != nil {
+		return payment.Event{}, false, fmt.Errorf("fake check session %s: %w", sessionID, err)
+	}
+	return payment.Event{
+		// Same session and outcome give the same id, so a repeat check is
+		// deduped in payment_events like a repeated webhook.
+		ID:          "fake_check_" + sessionID + "_" + string(c.outcome),
+		Kind:        c.outcome,
+		PaymentID:   pid,
+		ProviderRef: sessionID,
+		PaymentRef:  sessionID, // the fake captures by the same ref (see ParseWebhook)
+		Amount:      c.authorizedAmount,
+	}, true, nil
 }
 
 func (f *Fake) Capture(ctx context.Context, ref string, amount int64, idemKey string) error {

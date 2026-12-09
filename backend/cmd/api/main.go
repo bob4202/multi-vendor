@@ -121,6 +121,7 @@ func run(logger *slog.Logger) error {
 	// Order updates to customers (email + push), from notification_outbox.
 	go notify.NewWorker(pool, mailer, pusher, hub.OutboxWake(), logger).Run(ctx)
 	go payments.RunJobs(ctx)
+	go payments.RunReconcile(ctx) // card payments whose webhook never came
 
 	router := httpapi.NewRouter(httpapi.Deps{
 		Queries:   queries,

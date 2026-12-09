@@ -17,6 +17,7 @@ const (
 	opVoid          = "void"
 	opRefund        = "refund"
 	opCreateSession = "create checkout session"
+	opCheckSession  = "check checkout session"
 )
 
 // stripeError turns an error from a Stripe call into what the jobs worker
@@ -93,6 +94,11 @@ func mapStripeError(op string, se *stripeapi.Error) error {
 				}
 				return payment.ErrNotRefundable
 			}
+		}
+	case opCheckSession:
+		switch se.Code {
+		case stripeapi.ErrorCodeResourceMissing:
+			return payment.ErrNotCapturable
 		}
 	}
 

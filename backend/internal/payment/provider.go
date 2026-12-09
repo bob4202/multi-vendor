@@ -14,6 +14,11 @@ type Provider interface {
 
 	CreateSession(ctx context.Context, in SessionInput) (Session, error)
 	Capture(ctx context.Context, ref string, amount int64, idemKey string) error
+	// CheckSession asks what became of a checkout session, for when its
+	// webhook never came. ok is false while the session is still open
+	// (nothing to apply yet); otherwise ev is the event the webhook would
+	// have sent: authorised, failed or expired.
+	CheckSession(ctx context.Context, sessionID string) (ev Event, ok bool, err error)
 
 	Void(ctx context.Context, ref string, idemKey string) error
 	Refund(ctx context.Context, ref string, amount int64, idemKey string) (refundRef string, err error)
