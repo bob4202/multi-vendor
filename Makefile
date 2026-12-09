@@ -7,7 +7,7 @@ GOOSE    := go run github.com/pressly/goose/v3/cmd/goose@latest
 # backend/.env into the shell before running anything that needs it.
 LOAD_ENV := set -a && . ./.env && set +a
 
-.PHONY: help setup env reset install dev dev-backend dev-frontend db-up db-down migrate migrate-down seed admin sqlc build lint typecheck test
+.PHONY: help setup env reset install dev dev-tunnel dev-backend dev-frontend db-up db-down migrate migrate-down seed admin sqlc build lint typecheck test e2e
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -28,8 +28,11 @@ install: ## Install backend and frontend dependencies
 dev: ## Run backend and frontend together (Ctrl-C stops both)
 	@$(MAKE) -j2 --no-print-directory dev-backend dev-frontend
 
+dev-tunnel: ## Like dev, behind an ngrok tunnel so Stripe webhooks reach you (NGROK_DOMAIN=... for a fixed URL)
+	@./scripts/dev-tunnel.sh
+
 dev-backend: db-up ## Start Postgres and the Go API with live reload (air)
-	cd $(BACKEND) && $(LOAD_ENV) && air
+	cd $(BACKEND) && $(LOAD_ENV) && PUBLIC_WEBHOOK_BASE_URL=$${TUNNEL_URL:-$$PUBLIC_WEBHOOK_BASE_URL} air
 
 dev-frontend: ## Start the Next.js dev server
 	cd $(FRONTEND) && npm run dev
@@ -69,3 +72,6 @@ typecheck: ## Typecheck the frontend
 
 test: ## Run backend tests
 	cd $(BACKEND) && go test ./...
+
+e2e: ## Browser tests on a throwaway database (stop `make dev` first)
+	@./scripts/e2e.sh
