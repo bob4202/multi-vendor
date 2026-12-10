@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Clock } from "lucide-react"
 
 import { formatTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -28,13 +27,10 @@ function CollectByBadge({
     <span
       className={cn(
         "inline-flex items-center gap-1 text-xs font-medium",
-        overdue
-          ? "text-destructive"
-          : "text-info",
+        overdue ? "text-warning" : "text-muted-foreground",
         className
       )}
     >
-      <Clock className="size-3.5" />
       {overdue ? "Overdue · was due " : "Collect by "}
       {formatTime(collectBy)}
     </span>

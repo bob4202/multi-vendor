@@ -1,4 +1,5 @@
 import { ProductCardGrid } from "@/components/product/product-card"
+import { SectionHeader } from "@/components/common/section-header"
 import { externalAPI } from "@/lib/external-api-service"
 
 const RELATED_COUNT = 4
@@ -48,10 +49,7 @@ async function RelatedProducts({
 function RelatedProductsSkeleton() {
   return (
     <RelatedProductsSection>
-      <ProductCardGrid
-        isLoading
-        skeletonCount={RELATED_COUNT}
-      />
+      <ProductCardGrid isLoading skeletonCount={RELATED_COUNT} />
     </RelatedProductsSection>
   )
 }
@@ -59,7 +57,7 @@ function RelatedProductsSkeleton() {
 function RelatedProductsSection({ children }: { children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">You might also like</h2>
+      <SectionHeader title="You might also like" />
       {children}
     </section>
   )

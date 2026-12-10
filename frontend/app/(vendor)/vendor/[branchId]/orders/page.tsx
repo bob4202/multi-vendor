@@ -76,14 +76,14 @@ export default async function OrdersPage({ params, searchParams }: Props) {
             icon={CircleCheck}
             title="All caught up"
             description={filter.empty}
-            className="rounded-xl border [&_svg]:text-success"
+            className="rounded-xl bg-card [&_svg]:text-success"
           />
         ) : (
           <EmptyState
             icon={Inbox}
             title="Nothing here"
             description={filter.empty}
-            className="rounded-xl border"
+            className="rounded-xl bg-card"
           />
         )
       ) : (

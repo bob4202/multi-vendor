@@ -71,12 +71,10 @@ function FindByCode({ branchId }: { branchId: string }) {
         </Button>
       </form>
       {error && (
-        <p className="animate-in text-xs text-destructive fade-in-0">
-          {error}
-        </p>
+        <p className="animate-in text-xs text-destructive fade-in-0">{error}</p>
       )}
       {matches.length > 1 && (
-        <div className="flex max-w-sm animate-in flex-col gap-1 rounded-lg border p-2 text-sm fade-in-0">
+        <div className="flex max-w-sm animate-in flex-col gap-1 rounded-xl bg-card p-2 text-sm fade-in-0">
           <p className="px-1 text-xs text-muted-foreground">
             More than one order has this code - check the name:
           </p>

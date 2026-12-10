@@ -1,19 +1,17 @@
 import type { Metadata } from "next"
-import { Figtree, Fraunces, Geist_Mono } from "next/font/google"
+import { Geist_Mono, Inter } from "next/font/google"
 
 import "./globals.css"
 import { CartProvider } from "@/components/cart/cart-provider"
 import { ThemeProvider } from "@/components/theme-provider"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import { config } from "@/lib/config"
 import { cn } from "@/lib/utils"
 
-const fontSans = Figtree({ subsets: ["latin"], variable: "--font-sans" })
-
-// Headings: a soft, warm serif, like a shop sign.
-const fontSerif = Fraunces({
+// One plain sans for everything; headings are semibold, not display type.
+const fontSans = Inter({
   subsets: ["latin"],
-  variable: "--font-serif",
-  axes: ["SOFT", "opsz"],
+  variable: "--font-sans",
 })
 
 const fontMono = Geist_Mono({
@@ -41,16 +39,17 @@ export default function RootLayout({
       className={cn(
         "antialiased",
         fontMono.variable,
-        fontSerif.variable,
         "font-sans",
         fontSans.variable
       )}
     >
       <body>
         <ThemeProvider>
-          <CartProvider branchId={config.api.branchId ?? "default"}>
-            {children}
-          </CartProvider>
+          <TooltipProvider>
+            <CartProvider branchId={config.api.branchId ?? "default"}>
+              {children}
+            </CartProvider>
+          </TooltipProvider>
         </ThemeProvider>
       </body>
     </html>

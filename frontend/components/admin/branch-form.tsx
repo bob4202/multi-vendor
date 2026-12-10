@@ -249,7 +249,7 @@ function BranchForm({
             ))}
           </div>
           {departments.length === 0 && (
-            <p className="flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
               <TriangleAlert className="size-4 shrink-0" />
               With no departments chosen, nothing will sync and the shop will be
               empty.

@@ -38,9 +38,14 @@ function ProductGallery({ images, alt, className }: ProductGalleryProps) {
 
   if (!images || images.length <= 1) {
     return (
-      <div className={cn("overflow-hidden rounded-xl", className)}>
+      <div className={cn("overflow-hidden rounded-xl bg-card", className)}>
         <AspectRatio ratio={4 / 3}>
-          <ProductImage src={images?.[0]} alt={alt} iconClassName="size-16" />
+          <ProductImage
+            src={images?.[0]}
+            alt={alt}
+            iconClassName="size-16"
+            className="bg-card object-contain p-4"
+          />
         </AspectRatio>
       </div>
     )
@@ -48,7 +53,7 @@ function ProductGallery({ images, alt, className }: ProductGalleryProps) {
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <Carousel setApi={setApi} className="overflow-hidden rounded-xl">
+      <Carousel setApi={setApi} className="overflow-hidden rounded-xl bg-card">
         <CarouselContent className="ml-0">
           {images.map((url, index) => (
             <CarouselItem key={`${url}-${index}`} className="pl-0">
@@ -56,13 +61,14 @@ function ProductGallery({ images, alt, className }: ProductGalleryProps) {
                 <ProductImage
                   src={url}
                   alt={`${alt ?? "Product"} - image ${index + 1}`}
+                  className="bg-card object-contain p-4"
                 />
               </AspectRatio>
             </CarouselItem>
           ))}
         </CarouselContent>
-        <CarouselPrevious className="left-3 bg-background/80 backdrop-blur-sm" />
-        <CarouselNext className="right-3 bg-background/80 backdrop-blur-sm" />
+        <CarouselPrevious className="left-3 bg-card shadow-sm" />
+        <CarouselNext className="right-3 bg-card shadow-sm" />
       </Carousel>
 
       <div className="flex gap-2 overflow-x-auto pb-1">
@@ -74,13 +80,18 @@ function ProductGallery({ images, alt, className }: ProductGalleryProps) {
             aria-current={index === selected}
             onClick={() => api?.scrollTo(index)}
             className={cn(
-              "size-16 shrink-0 overflow-hidden rounded-lg ring-2 ring-offset-2 ring-offset-background transition-[box-shadow,opacity] outline-none focus-visible:ring-ring",
+              "size-16 shrink-0 overflow-hidden rounded-lg bg-card ring-2 ring-offset-2 ring-offset-background transition-[box-shadow,opacity] outline-none focus-visible:ring-ring",
               index === selected
                 ? "ring-primary"
                 : "opacity-60 ring-transparent hover:opacity-100"
             )}
           >
-            <ProductImage src={url} alt={null} iconClassName="size-4" />
+            <ProductImage
+              src={url}
+              alt={null}
+              iconClassName="size-4"
+              className="bg-card object-contain"
+            />
           </button>
         ))}
       </div>

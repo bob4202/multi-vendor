@@ -15,16 +15,16 @@ export const PAYMENT_STATUS: Record<PaymentStatus, PaymentMeta> = {
   expired: { label: "Not paid", tone: "bg-muted text-muted-foreground" },
   authorised: {
     label: "Card held",
-    tone: "bg-info/15 text-info",
+    tone: "bg-muted text-foreground",
   },
   captured: {
     label: "Paid",
-    tone: "bg-success/15 text-success",
+    tone: "bg-muted text-foreground",
   },
   voided: { label: "Hold released", tone: "bg-muted text-muted-foreground" },
   partially_refunded: {
     label: "Part refunded",
-    tone: "bg-warning/15 text-warning",
+    tone: "bg-muted text-foreground",
   },
   refunded: { label: "Refunded", tone: "bg-muted text-muted-foreground" },
   capture_failed: {

@@ -127,7 +127,7 @@ function SubstituteDialog({
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <ul className="flex max-h-56 flex-col overflow-y-auto rounded-lg border">
+            <ul className="flex max-h-56 flex-col overflow-y-auto rounded-lg bg-muted">
               {searching && (
                 <li className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
                   <Loader2 className="size-4 animate-spin" />

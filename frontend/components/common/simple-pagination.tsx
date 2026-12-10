@@ -20,6 +20,7 @@ function SimplePagination({
       {page > 1 ? (
         <Button
           variant="outline"
+          className="rounded-full"
           nativeButton={false}
           render={<Link href={hrefForPage(page - 1)} />}
         >
@@ -35,6 +36,7 @@ function SimplePagination({
       {page < totalPages ? (
         <Button
           variant="outline"
+          className="rounded-full"
           nativeButton={false}
           render={<Link href={hrefForPage(page + 1)} />}
         >

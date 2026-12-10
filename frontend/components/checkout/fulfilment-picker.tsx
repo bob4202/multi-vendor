@@ -24,7 +24,7 @@ interface FulfilmentPickerProps {
 
 const ICONS = { collection: Store, delivery: Truck }
 
-// Collection vs delivery as two selectable cards.
+// Collection vs delivery as two big tiles.
 function FulfilmentPicker({
   value,
   onChange,
@@ -37,7 +37,7 @@ function FulfilmentPicker({
       <RadioGroup
         value={value}
         onValueChange={(v) => onChange(v as FulfilmentType)}
-        className="grid gap-3 sm:grid-cols-2"
+        className="grid gap-2 sm:grid-cols-2"
         aria-invalid={!!error}
       >
         {options.map((option) => {
@@ -48,10 +48,10 @@ function FulfilmentPicker({
               key={option.value}
               htmlFor={id}
               className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-lg border p-3 font-normal transition-colors has-data-checked:border-primary has-data-checked:bg-primary/5",
+                "flex cursor-pointer items-start gap-3 rounded-xl bg-muted p-4 font-normal transition-colors has-data-checked:ring-2 has-data-checked:ring-primary",
                 // Muted surface instead of fading the whole card, so the
                 // reason it's unavailable stays readable.
-                option.disabled && "cursor-not-allowed bg-muted"
+                option.disabled && "cursor-not-allowed opacity-70"
               )}
             >
               <RadioGroupItem
@@ -61,7 +61,7 @@ function FulfilmentPicker({
                 className="mt-0.5"
               />
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="flex items-center gap-1.5 font-medium">
+                <span className="flex items-center gap-1.5 font-bold">
                   <Icon className="size-4" />
                   {option.title}
                 </span>

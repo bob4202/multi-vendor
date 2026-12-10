@@ -132,10 +132,10 @@ function PushOptIn({
   if (state === "loading" || state === "unsupported") return null
 
   return (
-    <div className="flex animate-in flex-col gap-3 rounded-xl border p-4 duration-300 fade-in-0 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 rounded-xl bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-3 text-sm">
         {state === "on" ? (
-          <BellRing className="mt-0.5 size-4 shrink-0 text-success" />
+          <BellRing className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         ) : state === "ios-install" ? (
           <Share className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         ) : (
@@ -153,7 +153,12 @@ function PushOptIn({
         </p>
       </div>
       {state === "off" && (
-        <Button size="sm" onClick={turnOn} disabled={busy} className="shrink-0">
+        <Button
+          size="sm"
+          onClick={turnOn}
+          disabled={busy}
+          className="shrink-0 rounded-full"
+        >
           {busy && <Loader2 className="animate-spin" />}
           Notify me
         </Button>

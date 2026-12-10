@@ -27,7 +27,7 @@ function SidebarNav({
   const pathname = usePathname()
 
   return (
-    <nav className="flex flex-col gap-1">
+    <nav className="flex flex-col gap-0.5">
       {items.map(({ href, label, icon: Icon, exact }) => {
         const active = exact
           ? pathname === href
@@ -39,13 +39,13 @@ function SidebarNav({
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors",
               active
-                ? "bg-sidebar-accent text-sidebar-primary"
-                : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground"
+                ? "bg-muted font-semibold text-foreground"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground"
             )}
           >
-            <Icon className="size-4" />
+            <Icon className={cn("size-4", active && "text-primary")} />
             {label}
           </Link>
         )

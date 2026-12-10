@@ -60,7 +60,7 @@ function UserMenu({
           />
         }
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
           {initials(user.name)}
         </span>
         {showName && (

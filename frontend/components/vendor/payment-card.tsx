@@ -1,11 +1,5 @@
 import { Price } from "@/components/common/price"
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { OrderSection } from "@/components/vendor/order-section"
 import { PaymentStatusBadge } from "@/components/vendor/payment-status-badge"
 import { RefundDialog } from "@/components/vendor/refund-dialog"
 import { refundableAmount } from "@/lib/vendor/payment-status"
@@ -38,8 +32,7 @@ function PaymentCard({
     // Only "held" while the hold is live; afterwards it's history, and a
     // card hold lapses on its own after about a week.
     {
-      label:
-        payment.status === "authorised" ? "Held on card" : "Hold placed",
+      label: payment.status === "authorised" ? "Held on card" : "Hold placed",
       pence: payment.amount_authorised,
     },
     { label: "Charged", pence: payment.amount_captured },
@@ -47,46 +40,40 @@ function PaymentCard({
   ].filter((r) => r.pence > 0)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Payment</CardTitle>
-        <CardAction>
-          <PaymentStatusBadge status={payment.status} />
-        </CardAction>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 text-sm">
-        {rows.length > 0 && (
-          <dl className="flex flex-col gap-1.5">
-            {rows.map((r) => (
-              <div key={r.label} className="flex justify-between">
-                <dt className="text-muted-foreground">{r.label}</dt>
-                <dd>
-                  <Price pence={r.pence} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {NEXT[payment.status] && (
-          <p className="text-xs text-muted-foreground">
-            {NEXT[payment.status]}
-          </p>
-        )}
-        {canRefund && refundable > 0 && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">
-              <Price pence={refundable} /> can be refunded
-            </span>
-            <RefundDialog
-              branchId={branchId}
-              orderId={orderId}
-              reference={reference}
-              refundable={refundable}
-            />
-          </div>
-        )}
-      </CardContent>
-    </Card>
+    <OrderSection
+      title="Payment"
+      action={<PaymentStatusBadge status={payment.status} />}
+      className="text-sm"
+    >
+      {rows.length > 0 && (
+        <dl className="flex flex-col gap-1.5">
+          {rows.map((r) => (
+            <div key={r.label} className="flex justify-between">
+              <dt className="text-muted-foreground">{r.label}</dt>
+              <dd>
+                <Price pence={r.pence} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {NEXT[payment.status] && (
+        <p className="text-xs text-muted-foreground">{NEXT[payment.status]}</p>
+      )}
+      {canRefund && refundable > 0 && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">
+            <Price pence={refundable} /> can be refunded
+          </span>
+          <RefundDialog
+            branchId={branchId}
+            orderId={orderId}
+            reference={reference}
+            refundable={refundable}
+          />
+        </div>
+      )}
+    </OrderSection>
   )
 }
 

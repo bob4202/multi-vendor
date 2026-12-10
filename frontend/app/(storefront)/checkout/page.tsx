@@ -17,7 +17,7 @@ export default async function CheckoutPage() {
 
   return (
     <Container className="py-8">
-      <h1 className="mb-6 text-2xl font-semibold">Checkout</h1>
+      <h1 className="mb-6 text-2xl font-semibold sm:text-3xl">Checkout</h1>
       {branch?.payments.enabled ? (
         <CheckoutForm branch={branch} customer={customer} />
       ) : branch ? (

@@ -49,20 +49,20 @@ function AddToCartButton({
     const button = (
       <Button
         type="button"
-        size={size}
-        variant={variant}
+        size={compact ? "icon" : size}
+        variant={compact ? "default" : variant}
         aria-label={
           compact ? `Add ${product.name ?? "item"} to basket` : undefined
         }
-        className={cn("gap-1.5", className)}
+        className={cn(compact ? "size-9 rounded-full" : "gap-1.5", className)}
         onClick={(event) => {
           event.stopPropagation()
           addItem(product, pickQuantity ? picked : 1)
           if (openCartOnAdd) setOpen(true)
         }}
       >
-        {compact ? <Plus /> : <ShoppingCart />}
-        {compact ? "Add" : "Add to basket"}
+        {compact ? <Plus className="size-5" /> : <ShoppingCart />}
+        {!compact && "Add to basket"}
       </Button>
     )
     if (!pickQuantity) return button
@@ -72,7 +72,7 @@ function AddToCartButton({
           value={picked}
           onChange={setPicked}
           min={1}
-          className={size === "lg" ? "h-10" : undefined}
+          className={size === "lg" ? "h-12" : undefined}
         />
         {button}
       </div>
@@ -88,7 +88,7 @@ function AddToCartButton({
         size={size === "sm" ? "sm" : "default"}
         value={quantity}
         onChange={(next) => setQuantity(product.id, next)}
-        className={size === "lg" ? "h-10" : undefined}
+        className={cn(size === "lg" && "h-12", compact && "h-9")}
       />
     </div>
   )

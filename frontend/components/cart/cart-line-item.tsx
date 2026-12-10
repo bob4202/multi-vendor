@@ -34,12 +34,7 @@ function CartLineItem({
   const lineTotal = product.price === null ? null : product.price * quantity
 
   return (
-    <li
-      className={cn(
-        "flex animate-in gap-3 py-4 duration-200 fade-in-0 slide-in-from-right-2",
-        className
-      )}
-    >
+    <li className={cn("flex gap-3 py-4", className)}>
       <Link
         href={href}
         onClick={onNavigate}

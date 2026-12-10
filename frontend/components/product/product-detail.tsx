@@ -13,7 +13,6 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
-import { Separator } from "@/components/ui/separator"
 import { shopHref } from "@/lib/shop-url"
 import { cn } from "@/lib/utils"
 import type { Product } from "@/types/product"
@@ -76,7 +75,11 @@ function ProductDetail({ product }: ProductDetailProps) {
               {!deleted && unavailable && (
                 <Badge variant="secondary">Unavailable</Badge>
               )}
-              {is_upsell && <Badge variant="outline">Featured</Badge>}
+              {is_upsell && (
+                <Badge className="bg-highlight text-highlight-foreground">
+                  Featured
+                </Badge>
+              )}
             </div>
           )}
 
@@ -86,7 +89,7 @@ function ProductDetail({ product }: ProductDetailProps) {
             )}
             <h1
               className={cn(
-                "text-2xl font-semibold tracking-tight sm:text-3xl",
+                "text-2xl font-semibold sm:text-3xl",
                 !name && "font-normal text-muted-foreground italic"
               )}
             >
@@ -94,7 +97,10 @@ function ProductDetail({ product }: ProductDetailProps) {
             </h1>
           </div>
 
-          <Price pence={price} className="text-2xl font-semibold" />
+          <Price
+            pence={price}
+            className="text-3xl font-semibold tabular-nums"
+          />
 
           {/* Hidden on mobile - the sticky purchase bar takes over there. */}
           <div className="hidden md:block">
@@ -102,6 +108,7 @@ function ProductDetail({ product }: ProductDetailProps) {
               <AddToCartButton
                 product={product}
                 size="lg"
+                className="h-12 rounded-full"
                 openCartOnAdd
                 pickQuantity
               />
@@ -114,10 +121,8 @@ function ProductDetail({ product }: ProductDetailProps) {
             )}
           </div>
 
-          <Separator />
-
-          <div className="flex flex-col gap-2">
-            <h2 className="text-sm font-semibold">Description</h2>
+          <div className="flex flex-col gap-2 rounded-xl bg-card p-4 sm:p-5">
+            <h2 className="text-lg font-bold">Description</h2>
             <p className="text-sm leading-relaxed whitespace-pre-line text-muted-foreground">
               {description ?? "No description yet."}
             </p>

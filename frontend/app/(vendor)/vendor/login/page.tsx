@@ -3,13 +3,6 @@ import { redirect } from "next/navigation"
 
 import { LoginForm } from "@/components/portal/login-form"
 import { loginAction } from "@/lib/vendor/actions"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { safeVendorRedirect } from "@/lib/vendor/constants"
 import { getSession } from "@/lib/vendor/session"
 
@@ -28,15 +21,10 @@ export default async function VendorLoginPage({ searchParams }: Props) {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center bg-muted/30 px-4 py-12">
-      <Card className="w-full max-w-sm animate-in duration-300 fade-in-0 zoom-in-95">
-        <CardHeader>
-          <CardTitle className="text-xl">Grocery Shop vendor portal</CardTitle>
-          <CardDescription>
-            Sign in to manage your branch&apos;s orders and store details.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+    <div className="flex min-h-svh items-center justify-center px-4 py-12">
+      <div className="flex w-full max-w-sm animate-in flex-col gap-5 rounded-xl bg-card p-6 duration-300 fade-in-0 zoom-in-95">
+        <h1 className="text-2xl font-semibold">Grocery Shop vendor portal</h1>
+        <div>
           <LoginForm
             action={loginAction}
             next={next}
@@ -46,8 +34,8 @@ export default async function VendorLoginPage({ searchParams }: Props) {
                 : undefined
             }
           />
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   )
 }

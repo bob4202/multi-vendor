@@ -10,14 +10,7 @@ import {
 } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import {
-  CircleAlert,
-  Info,
-  Loader2,
-  Lock,
-  ShoppingBag,
-  Store,
-} from "lucide-react"
+import { CircleAlert, Info, Loader2, Lock, ShoppingBag } from "lucide-react"
 
 import {
   placeOrder,
@@ -40,7 +33,6 @@ import { OrderLineItem } from "@/components/order/order-line-item"
 import { PriceBreakdown } from "@/components/order/price-breakdown"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -294,7 +286,6 @@ function CheckoutForm({
         <CheckoutSection
           step={2}
           title={isDelivery ? "Delivery day" : "Collection"}
-          description="The shop confirms your order within a few minutes."
         >
           {!isDelivery ? (
             <>
@@ -498,133 +489,130 @@ function CheckoutForm({
         <CartSuggestions title="Forgotten something?" />
       </div>
 
-      <Card className="min-w-0 lg:sticky lg:top-20">
-        <CardContent className="flex flex-col gap-4">
-          <h2 className="font-semibold">Order summary</h2>
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl bg-card p-4 sm:p-5 lg:sticky lg:top-20">
+        <h2 className="text-lg font-bold">Order summary</h2>
 
-          {pricesChanged && (
-            <Alert>
-              <Info />
-              <AlertDescription>
-                Some prices have changed since you added them. Totals below are
-                up to date.
-              </AlertDescription>
-            </Alert>
-          )}
+        {pricesChanged && (
+          <Alert>
+            <Info />
+            <AlertDescription>
+              Some prices have changed since you added them. Totals below are up
+              to date.
+            </AlertDescription>
+          </Alert>
+        )}
 
-          <ul className="-my-1 divide-y">
-            {items.map((item) => {
-              const gone = unavailable.has(item.product.id)
-              const warning = gone
-                ? "No longer available"
-                : itemIssue(item.product.id)
-              return (
-                <OrderLineItem
-                  key={item.product.id}
-                  name={item.product.name ?? "Product"}
-                  quantity={item.quantity}
-                  unitPrice={item.product.price}
-                  lineTotal={
-                    item.product.price === null
-                      ? null
-                      : item.product.price * item.quantity
-                  }
-                  warning={warning}
-                />
-              )
-            })}
-          </ul>
-          {unavailable.size > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                unavailable.forEach((id) => removeItem(id))
-                setUnavailable(new Set())
-              }}
-            >
-              Remove unavailable items
-            </Button>
-          )}
-
-          <PriceBreakdown
-            subtotal={subtotal}
-            delivery={isDelivery ? fee : undefined}
-            total={total}
-          />
-
-          {termsField("terms", "max-md:hidden")}
-
-          {blockReason && state.status !== "error" && (
-            <Alert className="animate-in fade-in-0 max-md:hidden">
-              <Info />
-              <AlertDescription className="text-foreground">
-                {blockReason}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {state.status === "error" && (
-            <Alert variant="destructive" className="animate-in fade-in-0">
-              <CircleAlert />
-              <AlertTitle>{state.message}</AlertTitle>
-              {generalIssues.length > 0 && (
-                <AlertDescription>
-                  {generalIssues.map((i) => (
-                    <p key={i.code}>{i.message}</p>
-                  ))}
-                </AlertDescription>
-              )}
-            </Alert>
-          )}
-
+        <ul className="-my-1 divide-y">
+          {items.map((item) => {
+            const gone = unavailable.has(item.product.id)
+            const warning = gone
+              ? "No longer available"
+              : itemIssue(item.product.id)
+            return (
+              <OrderLineItem
+                key={item.product.id}
+                name={item.product.name ?? "Product"}
+                quantity={item.quantity}
+                unitPrice={item.product.price}
+                lineTotal={
+                  item.product.price === null
+                    ? null
+                    : item.product.price * item.quantity
+                }
+                warning={warning}
+              />
+            )
+          })}
+        </ul>
+        {unavailable.size > 0 && (
           <Button
-            type="submit"
-            size="lg"
-            className="w-full max-md:hidden"
-            disabled={placing || !canSubmit}
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              unavailable.forEach((id) => removeItem(id))
+              setUnavailable(new Set())
+            }}
           >
-            {placing ? (
-              <>
-                <Loader2 className="animate-spin" />
-                Opening payment…
-              </>
-            ) : (
-              <>
-                Continue to payment · <Price pence={total} />
-              </>
-            )}
+            Remove unavailable items
           </Button>
-          <p className="flex items-start justify-center gap-1.5 text-center text-xs text-muted-foreground">
-            <Lock className="mt-px size-3.5 shrink-0" />
-            <span>
-              Secure card payment on the next page. We only hold the amount now,
-              and take it when your order is ready, after any changes.
-            </span>
-          </p>
+        )}
 
-          <div className="flex items-start gap-3 rounded-lg bg-muted/60 p-3 text-sm">
-            <Store className="mt-0.5 size-4 shrink-0 text-primary" />
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="font-medium">{branch.name}</span>
-              {branch.address.line1 && (
-                <span className="text-muted-foreground">
-                  {[branch.address.line1, branch.address.postcode]
-                    .filter(Boolean)
-                    .join(", ")}
-                </span>
-              )}
-              <a
-                href={`tel:${branch.phone.replace(/\s+/g, "")}`}
-                className="w-fit font-medium text-primary underline-offset-4 hover:underline"
-              >
-                {branch.phone}
-              </a>
-            </div>
+        <PriceBreakdown
+          subtotal={subtotal}
+          delivery={isDelivery ? fee : undefined}
+          total={total}
+        />
+
+        {termsField("terms", "max-md:hidden")}
+
+        {blockReason && state.status !== "error" && (
+          <Alert className="animate-in fade-in-0 max-md:hidden">
+            <Info />
+            <AlertDescription className="text-foreground">
+              {blockReason}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {state.status === "error" && (
+          <Alert variant="destructive" className="animate-in fade-in-0">
+            <CircleAlert />
+            <AlertTitle>{state.message}</AlertTitle>
+            {generalIssues.length > 0 && (
+              <AlertDescription>
+                {generalIssues.map((i) => (
+                  <p key={i.code}>{i.message}</p>
+                ))}
+              </AlertDescription>
+            )}
+          </Alert>
+        )}
+
+        <Button
+          type="submit"
+          size="lg"
+          className="h-12 w-full rounded-full max-md:hidden"
+          disabled={placing || !canSubmit}
+        >
+          {placing ? (
+            <>
+              <Loader2 className="animate-spin" />
+              Opening payment…
+            </>
+          ) : (
+            <>
+              Continue to payment · <Price pence={total} />
+            </>
+          )}
+        </Button>
+        <p className="flex items-start justify-center gap-1.5 text-center text-xs text-muted-foreground">
+          <Lock className="mt-px size-3.5 shrink-0" />
+          <span>
+            Secure card payment on the next page. We only hold the amount now,
+            and take it when your order is ready, after any changes.
+          </span>
+        </p>
+
+        <div className="text-sm">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-medium">{branch.name}</span>
+            {branch.address.line1 && (
+              <span className="text-muted-foreground">
+                {[branch.address.line1, branch.address.postcode]
+                  .filter(Boolean)
+                  .join(", ")}
+              </span>
+            )}
+            <a
+              href={`tel:${branch.phone.replace(/\s+/g, "")}`}
+              className="w-fit font-medium underline underline-offset-4"
+            >
+              {branch.phone}
+            </a>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
       <MobileOrderBar
         subtotal={subtotal}
@@ -639,7 +627,7 @@ function CheckoutForm({
         ) : (
           blockReason && (
             <p className="flex animate-in items-start gap-1.5 text-sm fade-in-0">
-              <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+              <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <span>{blockReason}</span>
             </p>
           )
@@ -668,10 +656,10 @@ function CheckoutSkeleton() {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
       <div className="flex flex-col gap-4">
         {Array.from({ length: 3 }).map((_, i) => (
-          <Skeleton key={i} className="h-36 w-full rounded-xl" />
+          <Skeleton key={i} className="h-36 w-full" />
         ))}
       </div>
-      <Skeleton className="h-80 rounded-xl" />
+      <Skeleton className="h-80" />
     </div>
   )
 }

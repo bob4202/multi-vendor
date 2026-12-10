@@ -54,14 +54,14 @@ function ShopSearch({ q = "", category, sort, className }: ShopSearchProps) {
 
   return (
     <div className={cn("relative", className)}>
-      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         type="search"
         value={value}
         onChange={(event) => setValue(event.target.value)}
         placeholder="Search products…"
         aria-label="Search products"
-        className="pr-9 pl-8 [&::-webkit-search-cancel-button]:hidden"
+        className="h-11 rounded-xl bg-background pr-10 pl-10 shadow-sm [&::-webkit-search-cancel-button]:hidden"
       />
       <div className="absolute top-1/2 right-1 -translate-y-1/2">
         {isPending ? (

@@ -35,8 +35,8 @@ function QuantityStepper({
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-1 rounded-lg border border-border",
-        size === "sm" ? "h-7" : "h-8",
+        "inline-flex items-center gap-1 rounded-full border border-border bg-card p-0.5",
+        size === "sm" ? "h-9" : "h-10",
         className
       )}
     >
@@ -44,6 +44,7 @@ function QuantityStepper({
         type="button"
         variant="ghost"
         size={buttonSize}
+        className="rounded-full"
         aria-label={showRemove ? "Remove item" : "Decrease quantity"}
         disabled={value <= min}
         onClick={() => onChange(value - 1)}
@@ -62,6 +63,7 @@ function QuantityStepper({
         type="button"
         variant="ghost"
         size={buttonSize}
+        className="rounded-full"
         aria-label="Increase quantity"
         disabled={value >= max}
         onClick={() => onChange(value + 1)}

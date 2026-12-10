@@ -62,6 +62,7 @@ export default async function PaymentsPage({
         />
       ) : (
         <EmptyState
+          className="rounded-xl bg-card"
           icon={CreditCard}
           title="Card payments aren't set up"
           description="Customers pay by card only, so online orders are off until a key is connected."

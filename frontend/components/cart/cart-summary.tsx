@@ -24,7 +24,7 @@ function CartSummary({ delivery, children, className }: CartSummaryProps) {
     <div className={cn("flex flex-col gap-3", className)}>
       <DeliveryProgress delivery={delivery} subtotal={totalPrice} />
       <div className="flex flex-col gap-0.5">
-        <div className="flex items-baseline justify-between text-base font-semibold">
+        <div className="flex items-baseline justify-between text-xl font-semibold">
           <span>
             Subtotal{" "}
             <span className="text-sm font-normal text-muted-foreground">

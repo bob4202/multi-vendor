@@ -38,10 +38,10 @@ function DateChips({
               aria-checked={selected}
               onClick={() => onChange(day.date)}
               className={cn(
-                "flex shrink-0 flex-col items-center rounded-lg border px-3 py-2 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                "flex shrink-0 flex-col items-center rounded-full px-4 py-2 text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
                 selected
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "hover:bg-muted"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted hover:bg-muted/70"
               )}
             >
               <span className="font-medium">

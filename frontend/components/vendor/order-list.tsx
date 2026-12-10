@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ChevronRight, CreditCard, Hourglass } from "lucide-react"
+import { CreditCard } from "lucide-react"
 
 import { Price } from "@/components/common/price"
 import {
@@ -60,7 +60,7 @@ function OrderList({
           <li key={o.id}>
             <Link
               href={href(o)}
-              className="flex flex-col gap-2 rounded-xl border p-4 transition-colors hover:bg-muted/50 active:bg-muted"
+              className="flex flex-col gap-2 rounded-xl bg-card p-3 transition-colors hover:bg-muted/50 active:bg-muted"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-base font-semibold">{o.reference}</span>
@@ -86,16 +86,25 @@ function OrderList({
         ))}
       </ul>
 
-      <div className="hidden overflow-hidden rounded-xl border md:block">
+      <div className="hidden overflow-hidden rounded-xl bg-card md:block">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Order</TableHead>
-              <TableHead>Customer</TableHead>
-              <TableHead>Fulfilment</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Total</TableHead>
-              <TableHead className="w-8" />
+              <TableHead className="text-xs font-semibold text-muted-foreground">
+                Order
+              </TableHead>
+              <TableHead className="text-xs font-semibold text-muted-foreground">
+                Customer
+              </TableHead>
+              <TableHead className="text-xs font-semibold text-muted-foreground">
+                Fulfilment
+              </TableHead>
+              <TableHead className="text-xs font-semibold text-muted-foreground">
+                Status
+              </TableHead>
+              <TableHead className="text-right text-xs font-semibold text-muted-foreground">
+                Total
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -134,10 +143,7 @@ function OrderList({
                   </div>
                 </TableCell>
                 <TableCell className="text-right">
-                  <Price pence={o.total} className="font-medium" />
-                </TableCell>
-                <TableCell>
-                  <ChevronRight className="size-4 text-muted-foreground" />
+                  <Price pence={o.total} className="font-medium tabular-nums" />
                 </TableCell>
               </TableRow>
             ))}
@@ -156,7 +162,7 @@ function Late({ order }: { order: OrderSummary }) {
   const days = daysOverdue(order)
   if (days === 0) return null
   return (
-    <span className="block pl-5.5 text-xs text-muted-foreground">
+    <span className="block text-xs text-muted-foreground">
       {days} {days === 1 ? "day" : "days"} late
     </span>
   )
@@ -182,8 +188,7 @@ function OrderFlags({ order }: { order: OrderSummary }) {
         <AcceptCountdown deadline={order.accept_deadline} />
       )}
       {order.awaiting_customer && (
-        <span className="inline-flex items-center gap-1 text-xs font-medium text-warning">
-          <Hourglass className="size-3.5" />
+        <span className="text-xs font-medium text-warning">
           Waiting for customer
         </span>
       )}

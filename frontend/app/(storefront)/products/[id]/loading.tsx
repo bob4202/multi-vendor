@@ -14,7 +14,7 @@ export default function ProductLoading() {
           <Skeleton className="h-4 w-24" />
           <Skeleton className="h-8 w-3/4" />
           <Skeleton className="h-8 w-24" />
-          <Skeleton className="h-9 w-36" />
+          <Skeleton className="h-12 w-40 rounded-full" />
           <Skeleton className="mt-4 h-20 w-full" />
         </div>
       </div>

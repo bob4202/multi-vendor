@@ -9,7 +9,7 @@ import type { AttentionItem } from "@/types/admin"
 
 const TONE = {
   critical: "bg-destructive/10 text-destructive",
-  warning: "bg-warning/15 text-warning",
+  warning: "bg-muted text-foreground",
   info: "bg-muted text-muted-foreground",
 }
 
@@ -27,7 +27,7 @@ function AttentionList({
   if (groups.length === 0) {
     return (
       <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-        <CircleCheck className="size-4 text-success" />
+        <CircleCheck className="size-4 text-muted-foreground" />
         Nothing needs attention. Every branch is set up and syncing.
       </p>
     )
@@ -41,7 +41,7 @@ function AttentionList({
           return (
             <li
               key={g.key}
-              className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="truncate font-medium">{g.title}</span>

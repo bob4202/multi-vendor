@@ -17,10 +17,7 @@ import {
   InputOTPGroup,
   InputOTPSlot,
 } from "@/components/ui/input-otp"
-import {
-  customerLoginAction,
-  type LoginState,
-} from "@/lib/customer/actions"
+import { customerLoginAction, type LoginState } from "@/lib/customer/actions"
 
 const RESEND_SECONDS = 60
 
@@ -65,7 +62,12 @@ function CustomerLoginForm({ next }: { next?: string }) {
             )}
           </Field>
         </FieldGroup>
-        <Button type="submit" size="lg" disabled={pending}>
+        <Button
+          type="submit"
+          size="lg"
+          className="h-12 rounded-full"
+          disabled={pending}
+        >
           {pending && <Loader2 className="animate-spin" />}
           Email me a code
         </Button>
@@ -126,6 +128,7 @@ function CustomerLoginForm({ next }: { next?: string }) {
         name="intent"
         value="verify"
         size="lg"
+        className="h-12 rounded-full"
         disabled={pending || code.length !== 6}
       >
         {pending && <Loader2 className="animate-spin" />}

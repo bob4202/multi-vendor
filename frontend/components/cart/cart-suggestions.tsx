@@ -54,7 +54,7 @@ function CartSuggestions({
 
   return (
     <section className={cn("flex min-w-0 flex-col gap-3", className)}>
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <h2 className="text-lg font-bold">{title}</h2>
       {/* Bleeds to the screen edge below lg so the row reads as scrollable. */}
       <ul className="-mx-4 flex snap-x scroll-px-4 [scrollbar-width:none] gap-3 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:scroll-px-6 sm:px-6 lg:mx-0 lg:scroll-px-0 lg:px-0">
         {products === null

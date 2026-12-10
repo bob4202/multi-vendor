@@ -23,12 +23,10 @@ function CaptureFailedAlert({
   return (
     <div
       role="alert"
-      className="mb-4 flex animate-in flex-col gap-3 rounded-xl border border-destructive/30 bg-card p-4 text-sm fade-in-0 sm:flex-row sm:items-center"
+      className="mb-4 flex animate-in flex-col gap-3 rounded-xl bg-card p-4 text-sm fade-in-0 sm:flex-row sm:items-center"
     >
       <div className="flex min-w-0 flex-1 items-start gap-3">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive/10">
-          <CreditCard className="size-4 text-destructive" />
-        </span>
+        <CreditCard className="mt-0.5 size-4 shrink-0 text-destructive" />
         <div className="flex min-w-0 flex-col gap-1">
           <p className="font-semibold">Don&apos;t hand this order over yet</p>
           {paymentsHref ? (

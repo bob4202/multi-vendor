@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 
 import { CartDrawer } from "@/components/cart/cart-drawer"
 import { SiteHeader } from "@/components/layout/site-header"
+import { BottomNav } from "@/components/layout/bottom-nav"
 import { SiteFooter } from "@/components/layout/site-footer"
 import { StoreStrip } from "@/components/shop/store-strip"
 import { externalAPI } from "@/lib/external-api-service"
@@ -24,6 +25,7 @@ export default async function StorefrontLayout({
       {branch && <StoreStrip branch={branch} />}
       <main className="flex-1">{children}</main>
       <SiteFooter />
+      <BottomNav />
       <CartDrawer delivery={branch?.fulfilment.delivery} />
     </div>
   )

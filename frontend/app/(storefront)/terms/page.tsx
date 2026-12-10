@@ -52,17 +52,23 @@ const SECTIONS: { title: string; body: string[] }[] = [
 
 export default function TermsPage() {
   return (
-    <Container className="max-w-2xl py-10">
-      <h1 className="text-2xl font-semibold">Ordering terms</h1>
+    <Container className="max-w-2xl py-8">
+      <h1 className="text-2xl font-semibold sm:text-3xl">Ordering terms</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Version of {formatDateLabel(TERMS_VERSION)}
       </p>
-      <div className="mt-8 flex flex-col gap-8">
+      <div className="mt-6 flex flex-col gap-4">
         {SECTIONS.map((section) => (
-          <section key={section.title} className="flex flex-col gap-2">
-            <h2 className="font-semibold">{section.title}</h2>
+          <section
+            key={section.title}
+            className="flex flex-col gap-2 rounded-xl bg-card p-4 sm:p-5"
+          >
+            <h2 className="text-lg font-bold">{section.title}</h2>
             {section.body.map((p) => (
-              <p key={p} className="text-sm leading-relaxed text-muted-foreground">
+              <p
+                key={p}
+                className="text-sm leading-relaxed text-muted-foreground"
+              >
                 {p}
               </p>
             ))}

@@ -35,7 +35,7 @@ function CartDrawer({
         side="right"
         className="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-md"
       >
-        <SheetHeader className="border-b">
+        <SheetHeader>
           <SheetTitle>Your basket</SheetTitle>
           <SheetDescription>
             {totalItems === 0
@@ -74,17 +74,19 @@ function CartDrawer({
               </ul>
             </ScrollArea>
 
-            <SheetFooter className="border-t">
+            <SheetFooter className="shadow-[0_-4px_16px_-8px] shadow-black/10">
               <CartSummary delivery={delivery}>
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     variant="outline"
+                    className="h-11 rounded-full"
                     nativeButton={false}
                     render={<Link href="/cart" onClick={close} />}
                   >
                     View basket
                   </Button>
                   <Button
+                    className="h-11 rounded-full"
                     nativeButton={false}
                     render={<Link href="/checkout" onClick={close} />}
                   >

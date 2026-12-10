@@ -30,9 +30,7 @@ function LoginForm({
     <form action={formAction} className="flex flex-col gap-6">
       <input type="hidden" name="next" value={next ?? ""} />
       {notice && !state.error && (
-        <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-          {notice}
-        </p>
+        <p className="text-sm text-muted-foreground">{notice}</p>
       )}
       <FieldGroup>
         <Field data-invalid={!!state.error || undefined}>

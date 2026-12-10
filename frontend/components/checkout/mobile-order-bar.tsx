@@ -19,7 +19,7 @@ function MobileOrderBar({
   children,
 }: MobileOrderBarProps) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 flex animate-in flex-col gap-3 rounded-t-2xl border-t bg-background/95 px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-12px] shadow-black/20 backdrop-blur duration-300 slide-in-from-bottom-4 md:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col gap-3 bg-card px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_-8px] shadow-black/15 md:hidden">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium">Total</p>
@@ -37,7 +37,7 @@ function MobileOrderBar({
             )}
           </p>
         </div>
-        <Price pence={total} className="text-lg font-semibold" />
+        <Price pence={total} className="text-xl font-semibold" />
       </div>
       {children}
     </div>
