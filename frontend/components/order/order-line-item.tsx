@@ -1,5 +1,3 @@
-import { CircleAlert } from "lucide-react"
-
 import { Price } from "@/components/common/price"
 import { cn } from "@/lib/utils"
 
@@ -57,10 +55,7 @@ function OrderLineItem({
         </span>
       )}
       {warning && (
-        <span className="flex items-center gap-1 pl-7 text-xs text-destructive">
-          <CircleAlert className="size-3.5" />
-          {warning}
-        </span>
+        <span className="pl-7 text-xs text-destructive">{warning}</span>
       )}
       {detail && <div className="pl-7 text-xs">{detail}</div>}
     </li>

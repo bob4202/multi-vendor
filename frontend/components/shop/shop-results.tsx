@@ -45,6 +45,7 @@ async function ShopResults({ category, q, sort, page }: ShopResultsProps) {
           filtered && (
             <Button
               variant="outline"
+              className="rounded-full"
               nativeButton={false}
               render={<Link href={shopHref({})} />}
             >

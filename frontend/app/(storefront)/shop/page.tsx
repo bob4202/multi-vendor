@@ -1,18 +1,16 @@
 import { Suspense } from "react"
 import type { Metadata } from "next"
+import Link from "next/link"
 
 import { Container } from "@/components/layout/container"
 import { ProductCardGrid } from "@/components/product/product-card"
 import { CategoryNav } from "@/components/shop/category-nav"
-import {
-  SHOP_PAGE_SIZE,
-  ShopResults,
-} from "@/components/shop/shop-results"
+import { SHOP_PAGE_SIZE, ShopResults } from "@/components/shop/shop-results"
 import { ShopSearch } from "@/components/shop/shop-search"
 import { ShopSort } from "@/components/shop/shop-sort"
 import { Skeleton } from "@/components/ui/skeleton"
 import { externalAPI } from "@/lib/external-api-service"
-import { parseSort } from "@/lib/shop-url"
+import { parseSort, shopHref } from "@/lib/shop-url"
 
 export const metadata: Metadata = { title: "Shop" }
 
@@ -33,44 +31,58 @@ export default async function ShopPage({
   const activeCategory = categories.find((c) => c.id === category)
 
   return (
-    <Container className="py-8">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <h1 className="text-2xl font-semibold">
-          {activeCategory?.name ?? "Shop"}
-        </h1>
-        <div className="flex gap-2">
-          <ShopSearch
-            q={q}
-            category={category}
-            sort={sort}
-            className="min-w-0 flex-1 sm:w-72 sm:flex-none"
-          />
-          <ShopSort
-            sort={sort}
-            category={category}
-            q={q}
-            className="shrink-0 sm:w-48"
-          />
+    <Container className="flex flex-col gap-5 py-5 md:py-8">
+      {/* Where you are, and search within it. */}
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          {activeCategory && (
+            <nav
+              aria-label="Breadcrumb"
+              className="text-sm text-muted-foreground"
+            >
+              <Link
+                href={shopHref({ q, sort })}
+                className="hover:text-foreground"
+              >
+                Shop
+              </Link>{" "}
+              › {activeCategory.name}
+            </nav>
+          )}
+          <h1 className="text-3xl leading-tight font-semibold">
+            {activeCategory?.name ?? "Shop"}
+          </h1>
         </div>
+        <ShopSearch
+          q={q}
+          category={category}
+          sort={sort}
+          className="w-full sm:w-72"
+        />
+      </section>
+
+      <div className="flex items-center gap-3">
+        <CategoryNav
+          categories={categories}
+          active={category}
+          q={q}
+          sort={sort}
+          className="flex-1"
+        />
+        <ShopSort
+          sort={sort}
+          category={category}
+          q={q}
+          className="w-auto shrink-0 sm:w-48"
+        />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
-        <aside className="min-w-0 lg:sticky lg:top-20 lg:self-start">
-          <CategoryNav
-            categories={categories}
-            active={category}
-            q={q}
-            sort={sort}
-          />
-        </aside>
-
-        <Suspense
-          key={`${category ?? ""}|${q ?? ""}|${sort}|${page}`}
-          fallback={<ShopResultsSkeleton />}
-        >
-          <ShopResults category={category} q={q} sort={sort} page={page} />
-        </Suspense>
-      </div>
+      <Suspense
+        key={`${category ?? ""}|${q ?? ""}|${sort}|${page}`}
+        fallback={<ShopResultsSkeleton />}
+      >
+        <ShopResults category={category} q={q} sort={sort} page={page} />
+      </Suspense>
     </Container>
   )
 }
@@ -79,10 +91,7 @@ function ShopResultsSkeleton() {
   return (
     <div className="flex flex-col gap-4">
       <Skeleton className="h-5 w-24" />
-      <ProductCardGrid
-        isLoading
-        skeletonCount={SHOP_PAGE_SIZE / 2}
-      />
+      <ProductCardGrid isLoading skeletonCount={SHOP_PAGE_SIZE / 2} />
     </div>
   )
 }

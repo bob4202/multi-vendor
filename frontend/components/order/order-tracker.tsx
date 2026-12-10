@@ -25,7 +25,6 @@ import { PaymentRetry } from "@/components/order/payment-retry"
 import { useLive } from "@/components/order/use-live"
 import { useCart } from "@/components/cart/cart-provider"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { takePayingOrder } from "@/lib/cart"
 import { formatDateLabel, formatPrice, formatTime } from "@/lib/format"
 import { isFinished, timedOut, unpaid } from "@/lib/order-status"
@@ -103,54 +102,52 @@ function OrderTracker({
         <PushOptIn orderId={order.id} publicKey={pushKey} />
       )}
 
-      <Card>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-xs text-muted-foreground">Order</p>
-              <p className="font-semibold tabular-nums">{order.reference}</p>
-            </div>
-            <OrderStatusBadge order={order} />
+      <div className="flex flex-col gap-4 rounded-xl bg-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs text-muted-foreground">Order</p>
+            <p className="font-bold tabular-nums">{order.reference}</p>
           </div>
+          <OrderStatusBadge order={order} />
+        </div>
 
-          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="text-muted-foreground">
+              {isDelivery ? "Delivery" : "Collection"}
+            </dt>
+            <dd className="font-medium">
+              {formatDateLabel(order.fulfilment.date)}
+              {!isDelivery && order.branch_name && ` · ${order.branch_name}`}
+            </dd>
+          </div>
+          {order.address && (
             <div>
-              <dt className="text-muted-foreground">
-                {isDelivery ? "Delivery" : "Collection"}
-              </dt>
+              <dt className="text-muted-foreground">Deliver to</dt>
               <dd className="font-medium">
-                {formatDateLabel(order.fulfilment.date)}
-                {!isDelivery && order.branch_name && ` · ${order.branch_name}`}
+                {order.address.line1}, {order.address.postcode}
               </dd>
             </div>
-            {order.address && (
-              <div>
-                <dt className="text-muted-foreground">Deliver to</dt>
-                <dd className="font-medium">
-                  {order.address.line1}, {order.address.postcode}
-                </dd>
-              </div>
-            )}
-          </dl>
+          )}
+        </dl>
 
-          <ul className="divide-y border-y">
-            {order.items.map((item) => (
-              <OrderItemLine key={item.id ?? item.product_id} item={item} />
-            ))}
-          </ul>
+        <ul className="divide-y">
+          {order.items.map((item) => (
+            <OrderItemLine key={item.id ?? item.product_id} item={item} />
+          ))}
+        </ul>
 
-          <PriceBreakdown
-            subtotal={order.subtotal}
-            delivery={isDelivery ? order.delivery_fee : undefined}
-            total={order.total}
-          />
-          <p className="text-xs text-muted-foreground">
-            {totalChanged &&
-              "Your total has been updated for the changes above. "}
-            {paymentNote(order)}
-          </p>
-        </CardContent>
-      </Card>
+        <PriceBreakdown
+          subtotal={order.subtotal}
+          delivery={isDelivery ? order.delivery_fee : undefined}
+          total={order.total}
+        />
+        <p className="text-xs text-muted-foreground">
+          {totalChanged &&
+            "Your total has been updated for the changes above. "}
+          {paymentNote(order)}
+        </p>
+      </div>
     </div>
   )
 }
@@ -191,10 +188,10 @@ interface Hero {
 }
 
 const TONE = {
-  waiting: "text-warning bg-warning/10",
-  good: "text-success bg-success/10",
-  bad: "text-destructive bg-destructive/10",
-  neutral: "text-muted-foreground bg-muted",
+  waiting: "text-warning",
+  good: "text-foreground",
+  bad: "text-destructive",
+  neutral: "text-muted-foreground",
 }
 
 // The big icon + headline at the top: what's happening right now, in words.
@@ -356,21 +353,27 @@ function StatusHero({
   return (
     <div
       key={`${order.status}-${order.awaiting_customer}-${order.payment?.status}`}
-      className="flex animate-in flex-col items-center gap-3 text-center duration-300 fade-in-0 zoom-in-95"
+      className="flex animate-in flex-col items-start gap-3 duration-300 fade-in-0"
     >
-      <div
+      <h1
         className={cn(
-          "flex size-14 items-center justify-center rounded-full",
+          "flex items-center gap-2 text-2xl font-semibold sm:text-3xl",
           hero.tone
         )}
       >
-        <Icon className={cn("size-7", hero.pulse && "animate-pulse")} />
-      </div>
-      <h1 className="text-2xl font-semibold">{hero.title}</h1>
+        <Icon
+          className={cn("size-6 shrink-0", hero.pulse && "animate-pulse")}
+        />
+        {hero.title}
+      </h1>
       <p className="max-w-md text-sm text-muted-foreground">{hero.body}</p>
       {hero.action}
       {hero.backToShop && (
-        <Button nativeButton={false} render={<Link href="/shop" />}>
+        <Button
+          className="h-12 rounded-full px-6"
+          nativeButton={false}
+          render={<Link href="/shop" />}
+        >
           Back to the shop
         </Button>
       )}

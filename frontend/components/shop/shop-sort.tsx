@@ -50,7 +50,7 @@ function ShopSort({ sort, category, q, className }: ShopSortProps) {
       <SelectTrigger
         aria-label="Sort products"
         className={cn(
-          "transition-opacity",
+          "h-10 rounded-full border-transparent bg-card px-4 transition-opacity dark:bg-card",
           isPending && "opacity-60",
           className
         )}

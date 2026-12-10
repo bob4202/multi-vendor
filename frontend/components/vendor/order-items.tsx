@@ -96,7 +96,9 @@ function OrderItemRow({
           {item.quantity}×
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className={cn("font-medium", gone && "line-through opacity-60")}>
+          <span
+            className={cn("font-medium", gone && "line-through opacity-60")}
+          >
             {item.name}
           </span>
           <span className="text-xs text-muted-foreground">
@@ -107,7 +109,10 @@ function OrderItemRow({
         <div className="flex shrink-0 flex-col items-end gap-1">
           <Price
             pence={item.charged_total}
-            className={cn("font-medium", item.status === "removed" && "opacity-60")}
+            className={cn(
+              "font-medium",
+              item.status === "removed" && "opacity-60"
+            )}
           />
           {item.charged_total !== item.line_total && (
             <Price
@@ -139,10 +144,10 @@ function OrderItemRow({
       )}
 
       {item.status === "awaiting_customer" && sub && (
-        <div className="ml-12 flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="ml-12 flex flex-col gap-2 rounded-lg bg-muted p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-0.5">
             <span className="flex items-center gap-1.5 font-medium">
-              <Hourglass className="size-4 text-warning" />
+              <Hourglass className="size-4 text-muted-foreground" />
               Offered {sub.quantity} × {sub.name} ·{" "}
               <Price pence={sub.line_total} />
             </span>

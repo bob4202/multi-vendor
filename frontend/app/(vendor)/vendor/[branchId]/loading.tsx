@@ -6,8 +6,8 @@ export default function BranchSectionLoading() {
     <div className="flex flex-col gap-4">
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-4 w-72" />
-      <Skeleton className="mt-2 h-40 w-full rounded-xl" />
-      <Skeleton className="h-40 w-full rounded-xl" />
+      <Skeleton className="mt-2 h-40 w-full rounded-lg" />
+      <Skeleton className="h-40 w-full rounded-lg" />
     </div>
   )
 }

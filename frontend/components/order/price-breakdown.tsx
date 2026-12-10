@@ -37,16 +37,14 @@ function PriceBreakdown({
             {typeof delivery === "string" ? (
               <span>{delivery}</span>
             ) : delivery === 0 ? (
-              <span className="font-medium text-success">
-                Free
-              </span>
+              <span className="font-medium text-foreground">Free</span>
             ) : (
               <Price pence={delivery} />
             )}
           </div>
         )}
       </div>
-      <div className="flex justify-between border-t pt-3 text-base font-semibold">
+      <div className="flex justify-between pt-2 text-xl font-semibold">
         <span>Total</span>
         <Price pence={total} />
       </div>

@@ -11,7 +11,11 @@ function OrderStatusBadge({
   className?: string
 }) {
   const meta = ORDER_STATUS[status]
-  return <Badge className={cn(meta.tone, className)}>{meta.label}</Badge>
+  return (
+    <Badge className={cn("rounded-full", meta.tone, className)}>
+      {meta.label}
+    </Badge>
+  )
 }
 
 export { OrderStatusBadge }

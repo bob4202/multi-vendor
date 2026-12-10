@@ -6,25 +6,17 @@ import { Skeleton } from "@/components/ui/skeleton"
 // Suspense around the results in page.tsx.
 export default function ShopLoading() {
   return (
-    <Container className="py-8">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <Skeleton className="h-8 w-32" />
-        <div className="flex gap-2">
-          <Skeleton className="h-8 min-w-0 flex-1 sm:w-72 sm:flex-none" />
-          <Skeleton className="h-8 w-24 sm:w-48" />
-        </div>
+    <Container className="flex flex-col gap-5 py-5 md:py-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <Skeleton className="h-10 w-40" />
+        <Skeleton className="h-10 w-full rounded-full sm:w-72" />
       </div>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-8">
-        <div className="flex gap-2 overflow-hidden lg:flex-col">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-8 w-24 lg:w-full" />
-          ))}
-        </div>
-        <ProductCardGrid
-          isLoading
-          skeletonCount={6}
-        />
+      <div className="flex gap-2 overflow-hidden">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <Skeleton key={i} className="h-9 w-24 shrink-0 rounded-full" />
+        ))}
       </div>
+      <ProductCardGrid isLoading skeletonCount={10} />
     </Container>
   )
 }

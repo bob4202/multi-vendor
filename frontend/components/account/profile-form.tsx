@@ -6,10 +6,7 @@ import { Check, Loader2 } from "lucide-react"
 import { FormField } from "@/components/common/form-field"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import {
-  updateProfileAction,
-  type ProfileState,
-} from "@/lib/customer/actions"
+import { updateProfileAction, type ProfileState } from "@/lib/customer/actions"
 import type { Customer } from "@/types/customer"
 
 // Name and phone, used to fill in checkout. The email is the login, so it
@@ -53,7 +50,11 @@ function ProfileForm({ customer }: { customer: Customer }) {
       </FormField>
       {state.error && <p className="text-sm text-destructive">{state.error}</p>}
       <div className="flex items-center gap-3">
-        <Button type="submit" disabled={pending}>
+        <Button
+          type="submit"
+          className="h-11 rounded-full px-6"
+          disabled={pending}
+        >
           {pending && <Loader2 className="animate-spin" />}
           Save
         </Button>

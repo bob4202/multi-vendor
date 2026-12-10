@@ -22,22 +22,22 @@ export const ORDER_STATUS: Record<OrderStatus, StatusMeta> = {
   accepted: {
     label: "Accepted",
     action: "Accept",
-    tone: "bg-info/10 text-info",
+    tone: "bg-muted text-foreground",
   },
   picking: {
     label: "Picking",
     action: "Start picking",
-    tone: "bg-info/10 text-info",
+    tone: "bg-muted text-foreground",
   },
   ready: {
     label: "Ready",
     action: "Mark ready",
-    tone: "bg-success/15 text-success",
+    tone: "bg-muted text-foreground",
   },
   out_for_delivery: {
     label: "Out for delivery",
     action: "Send out for delivery",
-    tone: "bg-success/15 text-success",
+    tone: "bg-muted text-foreground",
   },
   completed: {
     label: "Completed",
@@ -47,7 +47,7 @@ export const ORDER_STATUS: Record<OrderStatus, StatusMeta> = {
   rejected: {
     label: "Rejected",
     action: "Reject",
-    tone: "bg-destructive/10 text-destructive",
+    tone: "bg-muted text-foreground",
     destructive: true,
   },
   cancelled: {

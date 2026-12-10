@@ -22,13 +22,11 @@ function EmptyState({
   return (
     <div
       className={cn(
-        "flex animate-in flex-col items-center gap-3 px-4 py-12 text-center duration-300 fade-in-0",
+        "flex animate-in flex-col items-center gap-3 rounded-xl bg-card px-4 py-12 text-center duration-300 fade-in-0",
         className
       )}
     >
-      <div className="flex size-14 items-center justify-center rounded-full bg-muted">
-        <Icon className="size-6 text-muted-foreground" />
-      </div>
+      <Icon className="size-8 text-muted-foreground" />
       <div className="flex flex-col gap-1">
         <h2 className="font-semibold">{title}</h2>
         {description && (

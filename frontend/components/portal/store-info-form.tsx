@@ -5,13 +5,7 @@ import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Section } from "@/components/portal/section"
 import {
   Field,
   FieldContent,
@@ -233,170 +227,156 @@ function StoreInfoForm({
   )
 
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
+    <form onSubmit={save} className="flex flex-col gap-8">
       <fieldset disabled={readOnly || pending} className="contents">
-        <Card>
-          <CardHeader>
-            <CardTitle>Contact and address</CardTitle>
-            <CardDescription>Shown to customers at checkout.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {text("phone", "Phone", "phone", { type: "tel", required: true })}
-              {text("email", "Email", "email", { type: "email" })}
-              {text("line1", "Address line 1", "address.line1")}
-              {text("line2", "Address line 2", "address.line2")}
-              {text("city", "Town or city", "address.city")}
-              {text("postcode", "Postcode", "address.postcode")}
-            </FieldGroup>
-          </CardContent>
-        </Card>
+        <Section
+          title="Contact and address"
+          description="Shown to customers at checkout."
+        >
+          <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {text("phone", "Phone", "phone", { type: "tel", required: true })}
+            {text("email", "Email", "email", { type: "email" })}
+            {text("line1", "Address line 1", "address.line1")}
+            {text("line2", "Address line 2", "address.line2")}
+            {text("city", "Town or city", "address.city")}
+            {text("postcode", "Postcode", "address.postcode")}
+          </FieldGroup>
+        </Section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Collection and delivery</CardTitle>
-            <CardDescription>
-              How customers can get their order.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <FieldGroup>
-              <Field orientation="horizontal">
-                <Switch
-                  id="collection"
-                  checked={draft.collection}
-                  onCheckedChange={(v) => set("collection", v)}
-                />
-                <FieldContent>
-                  <FieldLabel htmlFor="collection">
-                    Collection in store
-                  </FieldLabel>
+        <Section
+          title="Collection and delivery"
+          description="How customers can get their order."
+        >
+          <FieldGroup>
+            <Field orientation="horizontal">
+              <Switch
+                id="collection"
+                checked={draft.collection}
+                onCheckedChange={(v) => set("collection", v)}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="collection">
+                  Collection in store
+                </FieldLabel>
+                <FieldDescription>
+                  Same day only. Customers collect within an hour of being told
+                  it&apos;s ready.
+                </FieldDescription>
+              </FieldContent>
+            </Field>
+
+            {draft.collection && (
+              <Field
+                className="animate-in duration-200 fade-in-0 sm:max-w-xs"
+                data-invalid={
+                  !!errors["fulfilment.collection.last_order_minutes"] ||
+                  undefined
+                }
+              >
+                <FieldLabel htmlFor="last-order-minutes">
+                  Last orders
+                </FieldLabel>
+                <div className="relative">
+                  <Input
+                    id="last-order-minutes"
+                    inputMode="numeric"
+                    className="pr-36"
+                    value={draft.lastOrderMinutes}
+                    onChange={(e) => set("lastOrderMinutes", e.target.value)}
+                    aria-invalid={
+                      !!errors["fulfilment.collection.last_order_minutes"] ||
+                      undefined
+                    }
+                  />
+                  <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm text-muted-foreground">
+                    minutes before closing
+                  </span>
+                </div>
+                {errors["fulfilment.collection.last_order_minutes"] ? (
+                  <FieldError>
+                    {errors["fulfilment.collection.last_order_minutes"]}
+                  </FieldError>
+                ) : (
                   <FieldDescription>
-                    Same day only. Customers collect within an hour of being
-                    told it&apos;s ready.
+                    Leave time to pick the order and for the customer to collect
+                    it.
                   </FieldDescription>
-                </FieldContent>
+                )}
               </Field>
+            )}
+            <Field orientation="horizontal">
+              <Switch
+                id="delivery"
+                checked={draft.delivery}
+                onCheckedChange={(v) => set("delivery", v)}
+              />
+              <FieldContent>
+                <FieldLabel htmlFor="delivery">Local delivery</FieldLabel>
+              </FieldContent>
+            </Field>
 
-              {draft.collection && (
+            {draft.delivery && (
+              <div className="grid animate-in grid-cols-1 gap-4 duration-200 fade-in-0 sm:grid-cols-3">
+                {money("fee", "Delivery fee", "fulfilment.delivery.fee")}
+                {money(
+                  "minOrder",
+                  "Minimum order",
+                  "fulfilment.delivery.min_order"
+                )}
+                {money(
+                  "freeOver",
+                  "Free delivery over",
+                  "fulfilment.delivery.free_over",
+                  "Leave empty for no free delivery."
+                )}
                 <Field
-                  className="animate-in duration-200 fade-in-0 sm:max-w-xs"
+                  className="sm:col-span-3"
                   data-invalid={
-                    !!errors["fulfilment.collection.last_order_minutes"] ||
+                    !!errors["fulfilment.delivery.postcode_prefixes"] ||
                     undefined
                   }
                 >
-                  <FieldLabel htmlFor="last-order-minutes">
-                    Last orders
-                  </FieldLabel>
-                  <div className="relative">
-                    <Input
-                      id="last-order-minutes"
-                      inputMode="numeric"
-                      className="pr-36"
-                      value={draft.lastOrderMinutes}
-                      onChange={(e) => set("lastOrderMinutes", e.target.value)}
-                      aria-invalid={
-                        !!errors["fulfilment.collection.last_order_minutes"] ||
-                        undefined
-                      }
-                    />
-                    <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm text-muted-foreground">
-                      minutes before closing
-                    </span>
-                  </div>
-                  {errors["fulfilment.collection.last_order_minutes"] ? (
-                    <FieldError>
-                      {errors["fulfilment.collection.last_order_minutes"]}
-                    </FieldError>
-                  ) : (
-                    <FieldDescription>
-                      Leave time to pick the order and for the customer to
-                      collect it.
-                    </FieldDescription>
-                  )}
-                </Field>
-              )}
-              <Field orientation="horizontal">
-                <Switch
-                  id="delivery"
-                  checked={draft.delivery}
-                  onCheckedChange={(v) => set("delivery", v)}
-                />
-                <FieldContent>
-                  <FieldLabel htmlFor="delivery">Local delivery</FieldLabel>
-                </FieldContent>
-              </Field>
-
-              {draft.delivery && (
-                <div className="grid animate-in grid-cols-1 gap-4 duration-200 fade-in-0 sm:grid-cols-3">
-                  {money("fee", "Delivery fee", "fulfilment.delivery.fee")}
-                  {money(
-                    "minOrder",
-                    "Minimum order",
-                    "fulfilment.delivery.min_order"
-                  )}
-                  {money(
-                    "freeOver",
-                    "Free delivery over",
-                    "fulfilment.delivery.free_over",
-                    "Leave empty for no free delivery."
-                  )}
-                  <Field
-                    className="sm:col-span-3"
-                    data-invalid={
+                  <FieldLabel htmlFor="postcodes">Delivery areas</FieldLabel>
+                  <Input
+                    id="postcodes"
+                    value={draft.postcodes}
+                    placeholder="E15, E20, E13"
+                    onChange={(e) => set("postcodes", e.target.value)}
+                    aria-invalid={
                       !!errors["fulfilment.delivery.postcode_prefixes"] ||
                       undefined
                     }
-                  >
-                    <FieldLabel htmlFor="postcodes">Delivery areas</FieldLabel>
-                    <Input
-                      id="postcodes"
-                      value={draft.postcodes}
-                      placeholder="E15, E20, E13"
-                      onChange={(e) => set("postcodes", e.target.value)}
-                      aria-invalid={
-                        !!errors["fulfilment.delivery.postcode_prefixes"] ||
-                        undefined
-                      }
-                    />
-                    <FieldDescription>
-                      The first part of the postcode, separated by commas.
-                      &quot;LS1&quot; doesn&apos;t include LS10.
-                    </FieldDescription>
-                    {errors["fulfilment.delivery.postcode_prefixes"] && (
-                      <FieldError>
-                        {errors["fulfilment.delivery.postcode_prefixes"]}
-                      </FieldError>
-                    )}
-                  </Field>
-                </div>
-              )}
-            </FieldGroup>
-          </CardContent>
-        </Card>
+                  />
+                  <FieldDescription>
+                    The first part of the postcode, separated by commas.
+                    &quot;LS1&quot; doesn&apos;t include LS10.
+                  </FieldDescription>
+                  {errors["fulfilment.delivery.postcode_prefixes"] && (
+                    <FieldError>
+                      {errors["fulfilment.delivery.postcode_prefixes"]}
+                    </FieldError>
+                  )}
+                </Field>
+              </div>
+            )}
+          </FieldGroup>
+        </Section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Opening hours</CardTitle>
-            <CardDescription>
-              Your usual week. Add a second set of hours for a break, e.g.
-              Friday prayers.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <OpeningHoursEditor
-              value={draft.hours}
-              onChange={(hours) => set("hours", hours)}
-              errors={periodErrors(draft.hours, errors)}
-              disabled={readOnly}
-            />
-          </CardContent>
-        </Card>
+        <Section
+          title="Opening hours"
+          description="Your usual week. Add a second set of hours for a break, e.g. Friday prayers."
+        >
+          <OpeningHoursEditor
+            value={draft.hours}
+            onChange={(hours) => set("hours", hours)}
+            errors={periodErrors(draft.hours, errors)}
+            disabled={readOnly}
+          />
+        </Section>
       </fieldset>
 
       {!readOnly && (
-        <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t bg-background/80 px-4 py-3 backdrop-blur supports-backdrop-filter:bg-background/60 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+        <div className="sticky bottom-0 -mx-4 flex items-center justify-end gap-3 border-t bg-background px-4 py-3 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
           {dirty && (
             <span className="text-sm text-muted-foreground">
               Unsaved changes

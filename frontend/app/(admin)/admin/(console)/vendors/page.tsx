@@ -57,7 +57,6 @@ export default async function VendorsPage({ searchParams }: Props) {
     <>
       <PageHeader
         title="Vendors"
-        description="Businesses trading on the platform, and their branches."
         actions={
           <Button
             nativeButton={false}
@@ -112,10 +111,10 @@ export default async function VendorsPage({ searchParams }: Props) {
                 ? "Try another tab."
                 : "Onboard your first vendor to get started."
           }
-          className="rounded-xl border"
+          className="rounded-xl bg-card"
         />
       ) : (
-        <ul className="flex flex-col divide-y rounded-xl border">
+        <ul className="flex flex-col divide-y overflow-hidden rounded-xl bg-card">
           {vendors.map((v) => {
             const state = vendorState(v)
             return (
@@ -123,12 +122,12 @@ export default async function VendorsPage({ searchParams }: Props) {
                 <Link
                   href={`/admin/vendors/${v.id}`}
                   className={cn(
-                    "flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50",
+                    "flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/50",
                     !v.is_active && "opacity-60 hover:opacity-100"
                   )}
                 >
                   <span
-                    className={cn("size-2.5 shrink-0 rounded-full", state.dot)}
+                    className={cn("size-2 shrink-0 rounded-full", state.dot)}
                     aria-hidden
                   />
                   <div className="flex min-w-0 flex-1 flex-col">
@@ -145,7 +144,7 @@ export default async function VendorsPage({ searchParams }: Props) {
                     </span>
                   </div>
                   {v.pending_invites > 0 && (
-                    <Badge className="bg-warning/15 text-warning">
+                    <Badge variant="outline">
                       {plural(v.pending_invites, "pending invite")}
                     </Badge>
                   )}

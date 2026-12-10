@@ -42,9 +42,7 @@ function SyncStatus({ state }: { state: SyncState | undefined }) {
     <span className="flex flex-col gap-0.5">
       <span className="flex items-center gap-1.5">
         <Icon
-          className={
-            failed ? "size-4 text-destructive" : "size-4 text-success"
-          }
+          className={failed ? "size-4 text-destructive" : "size-4 text-success"}
         />
         {failed ? "Last sync failed" : "Last synced"}{" "}
         {formatDateTime(state.last_run_at)}
@@ -92,7 +90,7 @@ export default async function ProductsPage({ params, searchParams }: Props) {
         }
       />
 
-      <div className="mb-4 rounded-xl border p-4 text-sm">
+      <div className="mb-4 rounded-xl bg-card p-4 text-sm">
         <SyncStatus state={syncStates.find((s) => s.resource === "product")} />
       </div>
 
@@ -134,10 +132,10 @@ export default async function ProductsPage({ params, searchParams }: Props) {
               ? `Nothing matches "${q}".`
               : "Nothing has synced for this branch yet."
           }
-          className="rounded-xl border"
+          className="rounded-xl bg-card"
         />
       ) : (
-        <ul className="flex flex-col divide-y rounded-xl border">
+        <ul className="flex flex-col divide-y rounded-xl bg-card">
           {products.data.map((p) => {
             const status = availability(p)
             return (

@@ -10,7 +10,6 @@ import { PageHeader } from "@/components/common/page-header"
 import { SimplePagination } from "@/components/common/simple-pagination"
 import { Container } from "@/components/layout/container"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { customerLogoutAction } from "@/lib/customer/actions"
 import { CUSTOMER_LOGIN_PATH } from "@/lib/customer/constants"
 import { getCustomer } from "@/lib/customer/session"
@@ -36,7 +35,7 @@ export default async function AccountPage({
         description={customer.email}
         actions={
           <form action={customerLogoutAction}>
-            <Button type="submit" variant="outline">
+            <Button type="submit" variant="outline" className="rounded-full">
               <LogOut />
               Sign out
             </Button>
@@ -46,7 +45,7 @@ export default async function AccountPage({
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="flex min-w-0 flex-col gap-3">
-          <h2 className="font-semibold">Your orders</h2>
+          <h2 className="text-lg font-bold">Your orders</h2>
           {!orders?.ok ? (
             <p className="text-sm text-muted-foreground">
               Your orders couldn&apos;t be loaded. Please try again.
@@ -61,7 +60,7 @@ export default async function AccountPage({
                   Start shopping
                 </Button>
               }
-              className="rounded-xl border"
+              className="rounded-xl bg-card"
             />
           ) : (
             <>
@@ -75,14 +74,12 @@ export default async function AccountPage({
           )}
         </section>
 
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>Your details</CardTitle>
-          </CardHeader>
-          <CardContent>
+        <section className="flex min-w-0 flex-col gap-3">
+          <h2 className="text-lg font-bold">Your details</h2>
+          <div className="rounded-xl bg-card p-4 sm:p-5">
             <ProfileForm customer={customer} />
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       </div>
     </Container>
   )

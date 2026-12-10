@@ -19,7 +19,7 @@ function ProductPurchaseBar({ product }: { product: Product }) {
   const inCart = getQuantity(product.id) > 0
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 animate-in border-t bg-background/95 px-4 py-3 backdrop-blur duration-300 slide-in-from-bottom-4 md:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-30 animate-in bg-card px-4 py-3 shadow-sm duration-300 slide-in-from-bottom-4 md:hidden">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="line-clamp-1 text-sm font-medium">
@@ -28,11 +28,15 @@ function ProductPurchaseBar({ product }: { product: Product }) {
           <Price pence={product.price} className="text-sm font-semibold" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <AddToCartButton product={product} size="lg" />
+          <AddToCartButton
+            product={product}
+            size="lg"
+            className="h-12 rounded-full"
+          />
           {inCart && (
             <Button
               size="lg"
-              className="animate-in duration-200 fade-in-0 zoom-in-95"
+              className="h-12 animate-in rounded-full duration-200 fade-in-0 zoom-in-95"
               nativeButton={false}
               render={<Link href="/cart" />}
             >

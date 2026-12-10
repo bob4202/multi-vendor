@@ -1,14 +1,13 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { ArrowDown, Loader2, PackageX } from "lucide-react"
+import { ArrowDown, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { respondToSubstitutionAction } from "@/app/(storefront)/orders/actions"
 import { Price } from "@/components/common/price"
 import { Countdown } from "@/components/order/countdown"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import type { Order, OrderItem } from "@/types/order"
 
 // The shop ran out of something and offers a substitute: the customer
@@ -69,66 +68,64 @@ function SubstitutionCard({
   }
 
   return (
-    <Card className="animate-in border-warning/50 bg-warning/5 duration-300 fade-in-0 slide-in-from-top-2">
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex items-start gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
-            <PackageX className="size-5" />
+    <div className="flex animate-in flex-col gap-4 rounded-xl bg-card p-4 ring-2 ring-warning duration-300 fade-in-0 sm:p-5">
+      <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-base font-bold">Something&apos;s out of stock</h2>
+          <p className="text-sm text-muted-foreground">
+            Answer within{" "}
+            <Countdown
+              to={sub.expires_at}
+              expiredLabel="moments"
+              className="font-semibold text-foreground"
+            />
+            , or it&apos;s removed from your order.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1 text-sm">
+        <div className="flex justify-between gap-3 text-muted-foreground">
+          <span className="line-through">
+            {item.quantity} × {item.name}
           </span>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <h2 className="font-semibold">Something&apos;s out of stock</h2>
-            <p className="text-sm text-muted-foreground">
-              Answer within{" "}
-              <Countdown
-                to={sub.expires_at}
-                expiredLabel="moments"
-                className="font-semibold text-foreground"
-              />
-              , or it&apos;s removed from your order.
-            </p>
-          </div>
+          <Price pence={item.line_total} className="line-through" />
         </div>
+        <ArrowDown className="my-0.5 size-4 text-muted-foreground" />
+        <div className="flex justify-between gap-3 font-medium">
+          <span>
+            {sub.quantity} × {sub.name}
+          </span>
+          <Price pence={sub.line_total} />
+        </div>
+        {shopCovers && (
+          <p className="text-xs text-muted-foreground">
+            Normally <Price pence={normalPrice} /> - you only pay what you
+            ordered.
+          </p>
+        )}
+      </div>
 
-        <div className="flex flex-col gap-1 rounded-lg bg-background p-3 text-sm">
-          <div className="flex justify-between gap-3 text-muted-foreground">
-            <span className="line-through">
-              {item.quantity} × {item.name}
-            </span>
-            <Price pence={item.line_total} className="line-through" />
-          </div>
-          <ArrowDown className="my-0.5 size-4 text-muted-foreground" />
-          <div className="flex justify-between gap-3 font-medium">
-            <span>
-              {sub.quantity} × {sub.name}
-            </span>
-            <Price pence={sub.line_total} />
-          </div>
-          {shopCovers && (
-            <p className="text-xs text-muted-foreground">
-              Normally <Price pence={normalPrice} /> - you only pay what you
-              ordered.
-            </p>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <Button disabled={pending} onClick={() => answer(true)}>
-            {pending && choice === true && <Loader2 className="animate-spin" />}
-            Accept substitute
-          </Button>
-          <Button
-            variant="outline"
-            disabled={pending}
-            onClick={() => answer(false)}
-          >
-            {pending && choice === false && (
-              <Loader2 className="animate-spin" />
-            )}
-            Remove item
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <Button
+          className="h-11 rounded-full"
+          disabled={pending}
+          onClick={() => answer(true)}
+        >
+          {pending && choice === true && <Loader2 className="animate-spin" />}
+          Accept substitute
+        </Button>
+        <Button
+          variant="outline"
+          className="h-11 rounded-full"
+          disabled={pending}
+          onClick={() => answer(false)}
+        >
+          {pending && choice === false && <Loader2 className="animate-spin" />}
+          Remove item
+        </Button>
+      </div>
+    </div>
   )
 }
 

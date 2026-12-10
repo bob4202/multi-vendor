@@ -5,13 +5,6 @@ import { LinkIcon } from "lucide-react"
 import { EmptyState } from "@/components/common/empty-state"
 import { AcceptInviteForm } from "@/components/vendor/accept-invite-form"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { ApiError } from "@/lib/api-client"
 import { acceptInviteAction } from "@/lib/vendor/actions"
 import { vendorAPI } from "@/lib/vendor/api"
@@ -39,43 +32,43 @@ export default async function AcceptInvitePage({ params }: Props) {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center bg-muted/30 px-4 py-12">
-      <Card className="w-full max-w-sm animate-in duration-300 fade-in-0 zoom-in-95">
+    <div className="flex min-h-svh items-center justify-center px-4 py-12">
+      <div className="flex w-full max-w-sm animate-in flex-col gap-5 rounded-xl bg-card p-6 duration-300 fade-in-0 zoom-in-95">
         {invite ? (
           <>
-            <CardHeader>
-              <CardTitle className="text-xl">Welcome, {invite.name}</CardTitle>
-              <CardDescription>
+            <div className="flex flex-col gap-1">
+              <h1 className="text-2xl font-semibold">
+                Welcome, {invite.name}
+              </h1>
+              <p className="text-sm text-muted-foreground">
                 Choose a password for your {invite.vendor_name} account (
                 {invite.email}).
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
+              </p>
+            </div>
+            <div>
               <AcceptInviteForm
                 email={invite.email}
                 action={acceptInviteAction.bind(null, token)}
               />
-            </CardContent>
+            </div>
           </>
         ) : (
-          <CardContent>
-            <EmptyState
-              icon={LinkIcon}
-              title="This link doesn't work any more"
-              description="Invite links work once and expire after 7 days. Ask whoever invited you for a new one."
-              action={
-                <Button
-                  variant="outline"
-                  nativeButton={false}
-                  render={<Link href="/vendor/login" />}
-                >
-                  Go to sign in
-                </Button>
-              }
-            />
-          </CardContent>
+          <EmptyState
+            icon={LinkIcon}
+            title="This link doesn't work any more"
+            description="Invite links work once and expire after 7 days. Ask whoever invited you for a new one."
+            action={
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link href="/vendor/login" />}
+              >
+                Go to sign in
+              </Button>
+            }
+          />
         )}
-      </Card>
+      </div>
     </div>
   )
 }

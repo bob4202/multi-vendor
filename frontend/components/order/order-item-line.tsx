@@ -1,4 +1,4 @@
-import { ArrowRight, Hourglass } from "lucide-react"
+import { ArrowRight } from "lucide-react"
 
 import { Price } from "@/components/common/price"
 import { OrderLineItem } from "@/components/order/order-line-item"
@@ -41,8 +41,7 @@ function OrderItemLine({ item }: { item: OrderItem }) {
         detail={
           <span className="flex flex-wrap items-center gap-x-1.5 font-medium text-foreground">
             <ArrowRight className="size-3.5 text-muted-foreground" />
-            {sub.quantity} × {sub.name} ·{" "}
-            <Price pence={sub.line_total} />
+            {sub.quantity} × {sub.name} · <Price pence={sub.line_total} />
           </span>
         }
       />
@@ -57,8 +56,7 @@ function OrderItemLine({ item }: { item: OrderItem }) {
       lineTotal={item.line_total}
       detail={
         item.status === "awaiting_customer" && (
-          <span className="flex items-center gap-1 font-medium text-warning">
-            <Hourglass className="size-3.5" />
+          <span className="font-medium text-warning">
             Out of stock - waiting for your answer above
           </span>
         )

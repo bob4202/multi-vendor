@@ -1,5 +1,3 @@
-import { Timer } from "lucide-react"
-
 import { Countdown } from "@/components/order/countdown"
 import { cn } from "@/lib/utils"
 
@@ -20,7 +18,6 @@ function AcceptCountdown({
         className
       )}
     >
-      <Timer className="size-3.5" />
       Accept within <Countdown to={deadline} expiredLabel="time's up" />
     </span>
   )

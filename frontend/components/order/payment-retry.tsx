@@ -32,7 +32,12 @@ function PaymentRetry({ orderId, label }: { orderId: string; label: string }) {
   const busy = pending || leaving
   return (
     <div className="flex flex-col items-center gap-2">
-      <Button size="lg" onClick={pay} disabled={busy}>
+      <Button
+        size="lg"
+        className="h-12 rounded-full px-6"
+        onClick={pay}
+        disabled={busy}
+      >
         {busy ? <Loader2 className="animate-spin" /> : <CreditCard />}
         {busy ? "Opening payment…" : label}
       </Button>

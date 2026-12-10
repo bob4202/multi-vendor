@@ -4,10 +4,9 @@ import { cn } from "@/lib/utils"
 import type { Order } from "@/types/order"
 
 const TONE_CLASS = {
-  waiting:
-    "border-warning/40 bg-warning/10 text-warning",
-  good: "border-success/40 bg-success/10 text-success",
-  bad: "border-destructive/40 bg-destructive/10 text-destructive",
+  waiting: "border-transparent bg-muted text-warning",
+  good: "",
+  bad: "border-transparent bg-muted text-destructive",
   neutral: "",
 } as const
 
@@ -20,7 +19,10 @@ function OrderStatusBadge({
 }) {
   const { label, tone } = ORDER_STATUS[order.status]
   return (
-    <Badge variant="outline" className={cn(TONE_CLASS[tone], className)}>
+    <Badge
+      variant="outline"
+      className={cn("rounded-full", TONE_CLASS[tone], className)}
+    >
       {tone === "waiting" && (
         <span className="size-1.5 animate-pulse rounded-full bg-current" />
       )}

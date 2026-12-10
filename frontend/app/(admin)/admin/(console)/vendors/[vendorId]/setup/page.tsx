@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { ArrowLeft, PartyPopper } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 
 import { PageHeader } from "@/components/common/page-header"
 import { Stepper } from "@/components/common/stepper"
@@ -15,13 +15,7 @@ import { StorefrontKeyPanel } from "@/components/admin/storefront-key-panel"
 import { SyncStatus } from "@/components/admin/sync-status"
 import { SyncButton } from "@/components/portal/sync-button"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Section } from "@/components/portal/section"
 import { Separator } from "@/components/ui/separator"
 import { triggerBranchSyncAction } from "@/lib/admin/actions"
 import { adminAPI } from "@/lib/admin/api"
@@ -144,15 +138,12 @@ export default async function VendorSetupPage({ params, searchParams }: Props) {
       />
 
       {step === null ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-6 text-center">
-            <PartyPopper className="size-8 text-primary" />
-            <div className="text-lg font-semibold">{branch?.name} is live</div>
-            <p className="max-w-md text-sm text-muted-foreground">
-              It has its storefront key and products have synced. The owner can
-              manage orders and store details from the vendor portal.
+        <Section title={`${branch?.name} is live`}>
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              It has its storefront key and products have synced.
             </p>
-            <div className="flex flex-wrap justify-center gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 nativeButton={false}
                 render={<Link href={`/admin/vendors/${vendor.id}`} />}
@@ -167,68 +158,65 @@ export default async function VendorSetupPage({ params, searchParams }: Props) {
                 Add another branch
               </Button>
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </Section>
       ) : step === 0 ? null : (
-        <Card>
-          <CardHeader>
-            <CardTitle>{STEP_COPY[step].title}</CardTitle>
-            <CardDescription>{STEP_COPY[step].description}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {step === 1 && categories && providers && (
-              <BranchStep
-                vendorId={vendor.id}
-                branch={branchDetail ?? undefined}
-                categories={categories}
-                providers={providers}
-                setupPath={base}
-              />
-            )}
-            {step === 2 && branch && storeInfo && (
-              <StoreDetailsStep
-                branchId={branch.id}
-                initial={storeInfo}
-                nextHref={nextHref}
-              />
-            )}
-            {step === 3 && (
-              <OwnerInviteForm
-                vendorId={vendor.id}
-                vendorName={vendor.name}
-                nextHref={nextHref}
-              />
-            )}
-            {step === 4 && branch && (
-              <div className="flex flex-col gap-6">
-                <section className="flex flex-col gap-2">
-                  <h3 className="font-medium">1. Storefront key</h3>
-                  <StorefrontKeyPanel
-                    branchId={branch.id}
-                    keyPrefix={branch.storefront_api_key_prefix}
-                    apiBaseUrl={config.api.baseUrl ?? ""}
-                  />
-                </section>
-                <Separator />
-                <section className="flex flex-col gap-3">
-                  <h3 className="font-medium">2. Sync products</h3>
-                  <SyncStatus
-                    at={productSync?.last_run_at ?? null}
-                    status={productSync?.last_run_status ?? null}
-                    error={productSync?.last_run_error}
-                  />
-                  <SyncButton
-                    branchId={branch.id}
-                    syncAction={triggerBranchSyncAction}
-                    label={
-                      productSync?.last_run_at ? "Sync again" : "Run first sync"
-                    }
-                  />
-                </section>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <Section
+          title={STEP_COPY[step].title}
+          description={STEP_COPY[step].description}
+        >
+          {step === 1 && categories && providers && (
+            <BranchStep
+              vendorId={vendor.id}
+              branch={branchDetail ?? undefined}
+              categories={categories}
+              providers={providers}
+              setupPath={base}
+            />
+          )}
+          {step === 2 && branch && storeInfo && (
+            <StoreDetailsStep
+              branchId={branch.id}
+              initial={storeInfo}
+              nextHref={nextHref}
+            />
+          )}
+          {step === 3 && (
+            <OwnerInviteForm
+              vendorId={vendor.id}
+              vendorName={vendor.name}
+              nextHref={nextHref}
+            />
+          )}
+          {step === 4 && branch && (
+            <div className="flex flex-col gap-6">
+              <section className="flex flex-col gap-2">
+                <h3 className="font-medium">1. Storefront key</h3>
+                <StorefrontKeyPanel
+                  branchId={branch.id}
+                  keyPrefix={branch.storefront_api_key_prefix}
+                  apiBaseUrl={config.api.baseUrl ?? ""}
+                />
+              </section>
+              <Separator />
+              <section className="flex flex-col gap-3">
+                <h3 className="font-medium">2. Sync products</h3>
+                <SyncStatus
+                  at={productSync?.last_run_at ?? null}
+                  status={productSync?.last_run_status ?? null}
+                  error={productSync?.last_run_error}
+                />
+                <SyncButton
+                  branchId={branch.id}
+                  syncAction={triggerBranchSyncAction}
+                  label={
+                    productSync?.last_run_at ? "Sync again" : "Run first sync"
+                  }
+                />
+              </section>
+            </div>
+          )}
+        </Section>
       )}
     </div>
   )

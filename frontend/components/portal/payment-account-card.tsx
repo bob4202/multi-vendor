@@ -2,14 +2,6 @@ import { TriangleAlert } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { formatDateTime } from "@/lib/format"
 import type { PaymentAccount } from "@/types/vendor"
 
@@ -40,19 +32,19 @@ function PaymentAccountCard({
           </AlertDescription>
         </Alert>
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle>
+      <div className="flex flex-col gap-3 rounded-xl bg-card p-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">
             {PROVIDER_LABEL[account.provider] ?? account.provider}
-          </CardTitle>
-          <CardAction className="flex gap-1.5">
+          </h3>
+          <div className="flex gap-1.5">
             <Badge variant={account.live ? "default" : "secondary"}>
               {account.live ? "Live" : "Test"}
             </Badge>
             {invalid && <Badge variant="destructive">Invalid</Badge>}
-          </CardAction>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
+          </div>
+        </div>
+        <div className="flex flex-col gap-3 text-sm">
           <dl className="flex flex-col gap-1.5">
             {account.display_name && (
               <div className="flex justify-between gap-4">
@@ -72,13 +64,11 @@ function PaymentAccountCard({
           {invalid && account.last_error && (
             <p className="text-destructive">{account.last_error}</p>
           )}
-        </CardContent>
+        </div>
         {actions && (
-          <CardFooter className="flex flex-wrap justify-end gap-2">
-            {actions}
-          </CardFooter>
+          <div className="flex flex-wrap justify-end gap-2">{actions}</div>
         )}
-      </Card>
+      </div>
     </div>
   )
 }

@@ -8,7 +8,7 @@ export default function OrdersLoading() {
       <Skeleton className="mt-2 h-9 w-56" />
       <div className="flex flex-col gap-2">
         {Array.from({ length: 6 }, (_, i) => (
-          <Skeleton key={i} className="h-16 w-full rounded-xl" />
+          <Skeleton key={i} className="h-16 w-full rounded-lg" />
         ))}
       </div>
     </div>

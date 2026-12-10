@@ -24,16 +24,11 @@ function StatTile({
     <>
       <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
         {label}
-        <Icon
-          className={cn(
-            "size-4",
-            tone === "warning" && "text-warning"
-          )}
-        />
+        <Icon className={cn("size-4", tone === "warning" && "text-warning")} />
       </div>
       <div
         className={cn(
-          "text-3xl font-semibold tracking-tight tabular-nums",
+          "text-3xl font-semibold tabular-nums",
           tone === "warning" && "text-warning"
         )}
       >
@@ -43,11 +38,11 @@ function StatTile({
     </>
   )
 
-  const className = "flex flex-col gap-1 rounded-xl border bg-card p-4"
+  const className = "flex flex-col gap-1 rounded-xl bg-card p-4 sm:p-5"
   return href ? (
     <Link
       href={href}
-      className={cn(className, "transition-colors hover:bg-muted/50")}
+      className={cn(className, "transition-colors hover:bg-accent")}
     >
       {body}
     </Link>

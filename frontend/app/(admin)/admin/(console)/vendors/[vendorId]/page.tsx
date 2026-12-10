@@ -5,19 +5,13 @@ import { ArrowLeft, CreditCard, Plus, Store, Users } from "lucide-react"
 
 import { EmptyState } from "@/components/common/empty-state"
 import { PageHeader } from "@/components/common/page-header"
+import { Section } from "@/components/portal/section"
 import { PaymentAccountCard } from "@/components/portal/payment-account-card"
 import { ResendInviteButton } from "@/components/admin/resend-invite-button"
 import { SyncStatus } from "@/components/admin/sync-status"
 import { VendorStatusButton } from "@/components/admin/vendor-status-button"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { adminAPI } from "@/lib/admin/api"
 import { formatDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -31,17 +25,11 @@ const USER_STATUS: Record<
   AdminVendorUserStatus,
   { label: string; tone: string }
 > = {
-  active: {
-    label: "Active",
-    tone: "bg-success/15 text-success",
-  },
-  invited: {
-    label: "Invited",
-    tone: "bg-info/15 text-info",
-  },
+  active: { label: "Active", tone: "bg-muted text-muted-foreground" },
+  invited: { label: "Invited", tone: "bg-muted text-muted-foreground" },
   invite_expired: {
     label: "Invite expired",
-    tone: "bg-warning/15 text-warning",
+    tone: "bg-muted text-foreground",
   },
   locked: { label: "Locked out", tone: "bg-destructive/10 text-destructive" },
   disabled: { label: "Disabled", tone: "bg-muted text-muted-foreground" },
@@ -50,10 +38,7 @@ const USER_STATUS: Record<
 // A green tick or a muted "missing" for one setup item.
 function Check({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <Badge
-      variant="outline"
-      className={cn(!ok && "border-warning/40 text-warning")}
-    >
+    <Badge variant="outline" className={cn(!ok && "text-foreground")}>
       {ok ? label : `No ${label.toLowerCase()}`}
     </Badge>
   )
@@ -125,10 +110,7 @@ export default async function AdminVendorPage({
         }
       />
 
-      <section className="mb-6 flex flex-col gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          Card payments
-        </h2>
+      <Section title="Card payments" className="mb-8">
         {payments === undefined ? (
           <p className="text-sm text-muted-foreground">
             Couldn&apos;t load the payment account. Reload to try again.
@@ -138,148 +120,136 @@ export default async function AdminVendorPage({
             icon={CreditCard}
             title="Card payments aren't set up"
             description="The owner connects their payment key from the vendor portal. Until then, the shop can't take orders."
-            className="rounded-xl border py-6"
+            className="py-6"
           />
         ) : (
           <div className="max-w-xl">
             <PaymentAccountCard account={payments} />
           </div>
         )}
-      </section>
+      </Section>
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>Branches</CardTitle>
-            <CardAction>
+      <div className="grid grid-cols-1 gap-8 xl:grid-cols-2">
+        <Section
+          title="Branches"
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={
+                <Link href={`/admin/vendors/${vendor.id}/setup?branch=new`} />
+              }
+            >
+              <Plus />
+              Add branch
+            </Button>
+          }
+        >
+          {vendor.branches.length === 0 ? (
+            <EmptyState icon={Store} title="No branches yet" className="py-6" />
+          ) : (
+            <ul className="flex flex-col divide-y">
+              {vendor.branches.map((b) => (
+                <li
+                  key={b.id}
+                  className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Link
+                      href={`/admin/vendors/${vendor.id}/branches/${b.id}`}
+                      className="min-w-0 truncate font-medium hover:underline"
+                    >
+                      {b.name}
+                    </Link>
+                    {!b.is_active && <Badge variant="outline">Inactive</Badge>}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Check ok={b.has_store_details} label="Store details" />
+                    <Check
+                      ok={!!b.storefront_api_key_prefix}
+                      label="Storefront key"
+                    />
+                  </div>
+                  <SyncStatus
+                    at={b.last_sync_at}
+                    status={b.last_sync_status}
+                    error={b.last_sync_error}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        <Section
+          title="People"
+          action={
+            !hasOwner && (
               <Button
                 variant="outline"
                 size="sm"
                 nativeButton={false}
                 render={
-                  <Link href={`/admin/vendors/${vendor.id}/setup?branch=new`} />
+                  <Link href={`/admin/vendors/${vendor.id}/setup?step=3`} />
                 }
               >
-                <Plus />
-                Add branch
+                Invite owner
               </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            {vendor.branches.length === 0 ? (
-              <EmptyState
-                icon={Store}
-                title="No branches yet"
-                className="py-6"
-              />
-            ) : (
-              <ul className="flex flex-col divide-y">
-                {vendor.branches.map((b) => (
+            )
+          }
+        >
+          {vendor.users.length === 0 ? (
+            <EmptyState
+              icon={Users}
+              title="Nobody can sign in yet"
+              className="py-6"
+            />
+          ) : (
+            <ul className="flex flex-col divide-y">
+              {vendor.users.map((u) => {
+                const status = USER_STATUS[u.status]
+                const canResend =
+                  u.status === "invited" || u.status === "invite_expired"
+                return (
                   <li
-                    key={b.id}
-                    className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0"
+                    key={u.id}
+                    className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <Link
-                        href={`/admin/vendors/${vendor.id}/branches/${b.id}`}
-                        className="min-w-0 truncate font-medium hover:underline"
-                      >
-                        {b.name}
-                      </Link>
-                      {!b.is_active && (
-                        <Badge variant="outline">Inactive</Badge>
-                      )}
+                    <div className="flex min-w-0 flex-col">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium">{u.name}</span>
+                        <Badge className={status.tone}>{status.label}</Badge>
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {ROLE_LABEL[u.role]} · {u.email}
+                        {u.last_login_at &&
+                          ` · last signed in ${formatDateTime(u.last_login_at)}`}
+                        {u.status === "invited" &&
+                          u.invite_expires_at &&
+                          ` · invite expires ${formatDateTime(u.invite_expires_at)}`}
+                      </span>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <Check ok={b.has_store_details} label="Store details" />
-                      <Check
-                        ok={!!b.storefront_api_key_prefix}
-                        label="Storefront key"
+                    {canResend && (
+                      <ResendInviteButton
+                        vendorId={vendor.id}
+                        vendorName={vendor.name}
+                        userId={u.id}
+                        userName={u.name}
                       />
-                    </div>
-                    <SyncStatus
-                      at={b.last_sync_at}
-                      status={b.last_sync_status}
-                      error={b.last_sync_error}
-                    />
+                    )}
                   </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>People</CardTitle>
-            {!hasOwner && (
-              <CardAction>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  nativeButton={false}
-                  render={
-                    <Link href={`/admin/vendors/${vendor.id}/setup?step=3`} />
-                  }
-                >
-                  Invite owner
-                </Button>
-              </CardAction>
-            )}
-          </CardHeader>
-          <CardContent>
-            {vendor.users.length === 0 ? (
-              <EmptyState
-                icon={Users}
-                title="Nobody can sign in yet"
-                className="py-6"
-              />
-            ) : (
-              <ul className="flex flex-col divide-y">
-                {vendor.users.map((u) => {
-                  const status = USER_STATUS[u.status]
-                  const canResend =
-                    u.status === "invited" || u.status === "invite_expired"
-                  return (
-                    <li
-                      key={u.id}
-                      className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="flex min-w-0 flex-col">
-                        <span className="flex items-center gap-2">
-                          <span className="truncate font-medium">{u.name}</span>
-                          <Badge className={status.tone}>{status.label}</Badge>
-                        </span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {ROLE_LABEL[u.role]} · {u.email}
-                          {u.last_login_at &&
-                            ` · last signed in ${formatDateTime(u.last_login_at)}`}
-                          {u.status === "invited" &&
-                            u.invite_expires_at &&
-                            ` · invite expires ${formatDateTime(u.invite_expires_at)}`}
-                        </span>
-                      </div>
-                      {canResend && (
-                        <ResendInviteButton
-                          vendorId={vendor.id}
-                          vendorName={vendor.name}
-                          userId={u.id}
-                          userName={u.name}
-                        />
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+                )
+              })}
+            </ul>
+          )}
+        </Section>
       </div>
 
       {vendor.is_active && (
-        <section className="mt-8 flex flex-col gap-3 rounded-xl border border-destructive/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <section className="mt-8 flex flex-col gap-3 rounded-xl bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div className="flex flex-col gap-1">
-            <h2 className="font-semibold text-destructive">Danger zone</h2>
+            <h2 className="font-semibold">Deactivate vendor</h2>
             <p className="text-sm text-muted-foreground">
               Deactivating signs everyone at {vendor.name} out of the vendor
               portal. Their branches, orders and settings are kept.

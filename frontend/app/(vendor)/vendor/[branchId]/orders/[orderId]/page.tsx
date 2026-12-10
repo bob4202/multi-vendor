@@ -5,7 +5,6 @@ import { ArrowLeft, Hourglass, Mail, Phone, SearchX } from "lucide-react"
 import { EmptyState } from "@/components/common/empty-state"
 import { Price } from "@/components/common/price"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { AcceptCountdown } from "@/components/vendor/accept-countdown"
 import { AutoRefresh } from "@/components/vendor/auto-refresh"
@@ -15,6 +14,7 @@ import { CollectByBadge } from "@/components/vendor/collect-by-badge"
 import { FulfilmentLabel } from "@/components/vendor/fulfilment-label"
 import { OrderItems } from "@/components/vendor/order-items"
 import { OrderStatusActions } from "@/components/vendor/order-status-actions"
+import { OrderSection } from "@/components/vendor/order-section"
 import { OrderStatusBadge } from "@/components/vendor/order-status-badge"
 import { OrderTimeline } from "@/components/vendor/order-timeline"
 import { PaymentCard } from "@/components/vendor/payment-card"
@@ -60,7 +60,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
           icon={SearchX}
           title="Order not found"
           description="It may belong to another branch."
-          className="rounded-xl border"
+          className="rounded-xl bg-card"
         />
       </>
     )
@@ -144,8 +144,8 @@ export default async function OrderPage({ params, searchParams }: Props) {
       )}
 
       {order.awaiting_customer && (
-        <div className="mb-4 flex animate-in items-start gap-3 rounded-xl border border-warning/40 bg-warning/5 p-4 text-sm fade-in-0">
-          <Hourglass className="mt-0.5 size-4 shrink-0 text-warning" />
+        <div className="mb-4 flex animate-in items-start gap-2 rounded-xl bg-card p-3 text-sm fade-in-0">
+          <Hourglass className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <p>
             Waiting for the customer to answer a substitute. You can mark the
             order ready once they do - if they don&apos;t answer in time, the
@@ -156,140 +156,123 @@ export default async function OrderPage({ params, searchParams }: Props) {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Items</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-3">
-              <OrderItems
-                branchId={branchId}
-                orderId={order.id}
-                items={order.items}
-                allowSubstitutions={order.allow_substitutions}
-                editable={
-                  session.permissions.update_order_status &&
-                  (order.status === "accepted" || order.status === "picking")
-                }
-              />
-              <Separator />
-              <dl className="flex flex-col gap-1.5 text-sm">
+          <OrderSection title="Items" className="flex flex-col gap-3">
+            <OrderItems
+              branchId={branchId}
+              orderId={order.id}
+              items={order.items}
+              allowSubstitutions={order.allow_substitutions}
+              editable={
+                session.permissions.update_order_status &&
+                (order.status === "accepted" || order.status === "picking")
+              }
+            />
+            <Separator />
+            <dl className="flex flex-col gap-1.5 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">Subtotal</dt>
+                <dd>
+                  <Price pence={order.subtotal} />
+                </dd>
+              </div>
+              {order.fulfilment.type === "delivery" && (
                 <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dt className="text-muted-foreground">Delivery</dt>
                   <dd>
-                    <Price pence={order.subtotal} />
+                    {order.delivery_fee === 0 ? (
+                      "Free"
+                    ) : (
+                      <Price pence={order.delivery_fee} />
+                    )}
                   </dd>
                 </div>
-                {order.fulfilment.type === "delivery" && (
-                  <div className="flex justify-between">
-                    <dt className="text-muted-foreground">Delivery</dt>
-                    <dd>
-                      {order.delivery_fee === 0 ? (
-                        "Free"
-                      ) : (
-                        <Price pence={order.delivery_fee} />
-                      )}
-                    </dd>
-                  </div>
-                )}
-                <div className="flex justify-between text-base font-semibold">
-                  <dt>Total</dt>
-                  <dd>
-                    <Price pence={order.total} />
-                  </dd>
-                </div>
-              </dl>
-              {!order.allow_substitutions && (
-                <p className="text-xs text-muted-foreground">
-                  The customer doesn&apos;t want substitutes - remove anything
-                  that&apos;s out of stock.
-                </p>
               )}
-            </CardContent>
-          </Card>
+              <div className="flex justify-between text-base font-semibold">
+                <dt>Total</dt>
+                <dd>
+                  <Price pence={order.total} />
+                </dd>
+              </div>
+            </dl>
+            {!order.allow_substitutions && (
+              <p className="text-xs text-muted-foreground">
+                The customer doesn&apos;t want substitutes - remove anything
+                that&apos;s out of stock.
+              </p>
+            )}
+          </OrderSection>
 
           {(order.notes || order.rejection_reason) && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Notes</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                {order.notes && (
-                  <div>
-                    <div className="text-xs font-medium text-muted-foreground">
-                      From the customer
-                    </div>
-                    <p className="whitespace-pre-line">{order.notes}</p>
+            <OrderSection title="Notes" className="flex flex-col gap-3">
+              {order.notes && (
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground">
+                    From the customer
                   </div>
-                )}
-                {order.rejection_reason && (
-                  <div>
-                    <div className="text-xs font-medium text-muted-foreground">
-                      Reason
-                    </div>
-                    <p>
-                      {order.rejection_reason === "not_accepted_in_time"
-                        ? "Not accepted in time, so it was cancelled automatically."
-                        : order.rejection_reason}
-                    </p>
+                  <p className="whitespace-pre-line">{order.notes}</p>
+                </div>
+              )}
+              {order.rejection_reason && (
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground">
+                    Reason
                   </div>
-                )}
-              </CardContent>
-            </Card>
+                  <p>
+                    {order.rejection_reason === "not_accepted_in_time"
+                      ? "Not accepted in time, so it was cancelled automatically."
+                      : order.rejection_reason}
+                  </p>
+                </div>
+              )}
+            </OrderSection>
           )}
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Customer</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              <span className="font-medium">{order.customer.name}</span>
-              <a
-                href={`tel:${order.customer.phone.replace(/\s+/g, "")}`}
-                className="inline-flex items-center gap-2 text-sm hover:underline"
-              >
-                <Phone className="size-4 text-muted-foreground" />
-                {order.customer.phone}
-              </a>
-              <a
-                href={`mailto:${order.customer.email}?subject=${encodeURIComponent(`Your order ${order.reference}`)}`}
-                className="inline-flex min-w-0 items-center gap-2 text-sm hover:underline"
-              >
-                <Mail className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{order.customer.email}</span>
-              </a>
-            </CardContent>
-          </Card>
+          <OrderSection title="Customer" className="flex flex-col gap-2">
+            <span className="font-medium">{order.customer.name}</span>
+            <a
+              href={`tel:${order.customer.phone.replace(/\s+/g, "")}`}
+              className="inline-flex items-center gap-2 text-sm hover:underline"
+            >
+              <Phone className="size-4 text-muted-foreground" />
+              {order.customer.phone}
+            </a>
+            <a
+              href={`mailto:${order.customer.email}?subject=${encodeURIComponent(`Your order ${order.reference}`)}`}
+              className="inline-flex min-w-0 items-center gap-2 text-sm hover:underline"
+            >
+              <Mail className="size-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">{order.customer.email}</span>
+            </a>
+          </OrderSection>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Fulfilment</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2 text-sm">
-              <FulfilmentLabel
-                type={order.fulfilment.type}
-                date={order.fulfilment.date}
-              />
-              {order.status === "ready" && order.collect_by && (
-                <CollectByBadge collectBy={order.collect_by} />
-              )}
-              {order.address && (
-                <address className="text-muted-foreground not-italic">
-                  {[
-                    order.address.line1,
-                    order.address.line2,
-                    order.address.city,
-                    order.address.postcode,
-                  ]
-                    .filter(Boolean)
-                    .map((line) => (
-                      <div key={line}>{line}</div>
-                    ))}
-                </address>
-              )}
-            </CardContent>
-          </Card>
+          <OrderSection
+            title="Fulfilment"
+            className="flex flex-col gap-2 text-sm"
+          >
+            <FulfilmentLabel
+              type={order.fulfilment.type}
+              date={order.fulfilment.date}
+            />
+            {order.status === "ready" && order.collect_by && (
+              <CollectByBadge collectBy={order.collect_by} />
+            )}
+            {order.address && (
+              <address className="text-muted-foreground not-italic">
+                {[
+                  order.address.line1,
+                  order.address.line2,
+                  order.address.city,
+                  order.address.postcode,
+                ]
+                  .filter(Boolean)
+                  .map((line) => (
+                    <div key={line}>{line}</div>
+                  ))}
+              </address>
+            )}
+          </OrderSection>
 
           {order.payment && (
             <PaymentCard
@@ -301,17 +284,9 @@ export default async function OrderPage({ params, searchParams }: Props) {
             />
           )}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>History</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <OrderTimeline
-                createdAt={order.created_at}
-                events={order.events}
-              />
-            </CardContent>
-          </Card>
+          <OrderSection title="History">
+            <OrderTimeline createdAt={order.created_at} events={order.events} />
+          </OrderSection>
         </div>
       </div>
     </>

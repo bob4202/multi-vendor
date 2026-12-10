@@ -10,13 +10,7 @@ import { SyncStatus } from "@/components/admin/sync-status"
 import { StoreInfoForm } from "@/components/portal/store-info-form"
 import { SyncButton } from "@/components/portal/sync-button"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Section } from "@/components/portal/section"
 import {
   saveBranchStoreInfoAction,
   triggerBranchSyncAction,
@@ -45,7 +39,7 @@ export default async function AdminBranchPage({ params }: Props) {
   const productSync = syncStates.find((s) => s.resource === "product")
 
   return (
-    <div className="flex w-full max-w-3xl flex-col gap-4">
+    <div className="flex w-full max-w-3xl flex-col gap-8">
       <Button
         variant="ghost"
         size="sm"
@@ -62,14 +56,8 @@ export default async function AdminBranchPage({ params }: Props) {
         description={branch.host}
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Products sync</CardTitle>
-          <CardDescription>
-            Products and prices come from the branch&apos;s inventory system.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+      <Section title="Products sync">
+        <div className="flex flex-col gap-3">
           <SyncStatus
             at={productSync?.last_run_at ?? null}
             status={productSync?.last_run_status ?? null}
@@ -79,38 +67,25 @@ export default async function AdminBranchPage({ params }: Props) {
             branchId={branchId}
             syncAction={triggerBranchSyncAction}
           />
-        </CardContent>
-      </Card>
+        </div>
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Storefront key</CardTitle>
-          <CardDescription>
-            What the branch&apos;s online shop uses to load its products.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <StorefrontKeyPanel
-            branchId={branchId}
-            keyPrefix={branch.storefront_api_key_prefix}
-            apiBaseUrl={config.api.baseUrl ?? ""}
-          />
-        </CardContent>
-      </Card>
+      <Section title="Storefront key">
+        <StorefrontKeyPanel
+          branchId={branchId}
+          keyPrefix={branch.storefront_api_key_prefix}
+          apiBaseUrl={config.api.baseUrl ?? ""}
+        />
+      </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Inventory sync</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <BranchForm
-            vendorId={vendorId}
-            branch={branch}
-            categories={categories}
-            providers={providers}
-          />
-        </CardContent>
-      </Card>
+      <Section title="Inventory sync">
+        <BranchForm
+          vendorId={vendorId}
+          branch={branch}
+          categories={categories}
+          providers={providers}
+        />
+      </Section>
 
       <StoreInfoForm
         branchId={branchId}

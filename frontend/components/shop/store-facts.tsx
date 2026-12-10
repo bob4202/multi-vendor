@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 import type { BranchInfo } from "@/types/branch"
 
 // The few facts a shopper needs before filling a basket: can I collect
-// today, what does delivery cost, where is the shop. Used on the home hero,
+// today, what does delivery cost, where is the shop. Used on the home page,
 // the product page and the about page.
 function StoreFacts({
   branch,
@@ -50,7 +50,7 @@ function StoreFacts({
     <ul className={cn("flex flex-col gap-2 text-sm", className)}>
       {facts.map(({ icon: Icon, text }) => (
         <li key={text} className="flex items-start gap-2">
-          <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
+          <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <span className="text-pretty">{text}</span>
         </li>
       ))}

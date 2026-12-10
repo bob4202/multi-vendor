@@ -13,7 +13,7 @@ function CollectionToday({
 }) {
   if (!today || !today.accepting) {
     return (
-      <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+      <div className="flex items-start gap-3 rounded-lg bg-muted p-3 text-sm">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
         <p>
           {today

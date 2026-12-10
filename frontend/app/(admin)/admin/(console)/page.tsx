@@ -5,8 +5,8 @@ import { CircleAlert, MailWarning, Plus, Radio, Store } from "lucide-react"
 import { PageHeader } from "@/components/common/page-header"
 import { StatTile } from "@/components/common/stat-tile"
 import { AttentionList } from "@/components/admin/attention-list"
+import { Section } from "@/components/portal/section"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { adminAPI } from "@/lib/admin/api"
 import { groupAttention } from "@/lib/admin/attention"
 import { formatDateTime } from "@/lib/format"
@@ -21,7 +21,6 @@ export default async function AdminOverviewPage() {
     <>
       <PageHeader
         title="Overview"
-        description="What needs someone to act, then how the platform is doing."
         actions={
           <Button
             nativeButton={false}
@@ -33,21 +32,18 @@ export default async function AdminOverviewPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="flex min-w-0 flex-col gap-6">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_20rem] xl:gap-8">
+        <div className="flex min-w-0 flex-col gap-8">
           {/* What needs someone first; platform health underneath. */}
-          <Card className="min-w-0">
-            <CardHeader>
-              <CardTitle className="text-lg">
-                {needing === 0
-                  ? "Nothing needs you"
-                  : `${needing} ${needing === 1 ? "shop needs" : "shops need"} you`}
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <AttentionList items={attention} />
-            </CardContent>
-          </Card>
+          <Section
+            title={
+              needing === 0
+                ? "Nothing needs you"
+                : `${needing} ${needing === 1 ? "shop needs" : "shops need"} you`
+            }
+          >
+            <AttentionList items={attention} />
+          </Section>
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile
@@ -77,30 +73,24 @@ export default async function AdminOverviewPage() {
           </div>
         </div>
 
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>Recent activity</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {recent_activity.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nothing yet. Admin actions show up here.
-              </p>
-            ) : (
-              <ol className="flex flex-col gap-3">
-                {recent_activity.map((a, i) => (
-                  <li key={i} className="flex flex-col gap-0.5">
-                    <span className="text-sm">{a.summary}</span>
-                    <span className="text-xs text-muted-foreground">
-                      {formatDateTime(a.created_at)} ·{" "}
-                      {a.admin_name ?? "API key"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </CardContent>
-        </Card>
+        <Section title="Recent activity">
+          {recent_activity.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Nothing yet. Admin actions show up here.
+            </p>
+          ) : (
+            <ol className="flex flex-col gap-3">
+              {recent_activity.map((a, i) => (
+                <li key={i} className="flex flex-col gap-0.5">
+                  <span className="text-sm">{a.summary}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatDateTime(a.created_at)} · {a.admin_name ?? "API key"}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Section>
       </div>
     </>
   )
