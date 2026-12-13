@@ -80,7 +80,7 @@ WHERE customer_account_id = $1 AND deleted = false;
 
 -- name: ListCustomerOrders :many
 SELECT
-    o.id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.total, o.created_at,
+    o.id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.slot_start, o.slot_end, o.total, o.created_at,
     b.name AS branch_name,
     (SELECT coalesce(sum(i.quantity), 0)::int FROM order_items i
       WHERE i.order_id = o.id AND i.status <> 'removed') AS item_count,

@@ -27,6 +27,12 @@ async function checkout(page: Page, name: string) {
 
   await page.goto("/checkout")
   await page.getByRole("radio", { name: /^Delivery/ }).check()
+  // The first day shown always has a free slot.
+  await page
+    .getByRole("radiogroup", { name: "Time" })
+    .locator("[role=radio]:enabled")
+    .first()
+    .click()
   await page.getByLabel("Full name").fill(name)
   await page.getByLabel("Email").fill("e2e@test.example")
   await page.getByLabel("Phone").fill("07700900123")

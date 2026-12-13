@@ -46,12 +46,16 @@ func (e *ValidationError) Error() string {
 
 // Order is an order as the rest of the app sees it - no database types.
 type Order struct {
-	ID              uuid.UUID
-	BranchID        uuid.UUID
-	Reference       string
-	Status          string
-	FulfilmentType  string
-	FulfilmentDate  string // YYYY-MM-DD
+	ID             uuid.UUID
+	BranchID       uuid.UUID
+	Reference      string
+	Status         string
+	FulfilmentType string
+	FulfilmentDate string     // YYYY-MM-DD
+	Slot           *OrderSlot // nil for orders from before slots
+	// Scheduled: the shop has until the slot starts to accept it, rather
+	// than a few minutes after payment.
+	Scheduled       bool
 	CustomerName    string
 	CustomerEmail   string
 	CustomerPhone   string
@@ -227,7 +231,7 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (order Ord
 		return Order{}, false, err
 	}
 
-	priced, deliveryFee, problems, err := s.validateAgainstBranch(ctx, in)
+	priced, deliveryFee, slot, problems, err := s.validateAgainstBranch(ctx, in)
 	if err != nil {
 		return Order{}, false, err
 	}
@@ -247,24 +251,25 @@ func (s *Service) PlaceOrder(ctx context.Context, in PlaceOrderInput) (order Ord
 		return Order{}, false, &ValidationError{Problems: problems}
 	}
 
-	return s.insert(ctx, in, hash, priced, subtotal, deliveryFee, total)
+	return s.insert(ctx, in, hash, slot, priced, subtotal, deliveryFee, total)
 }
 
 // validateAgainstBranch runs every check that needs the branch's data. It
 // collects problems rather than stopping at the first, so the customer sees
-// everything at once. err is only for real failures (DB down).
-func (s *Service) validateAgainstBranch(ctx context.Context, in PlaceOrderInput) ([]OrderItem, int64, []Problem, error) {
+// everything at once. err is only for real failures (DB down). The slot is
+// nil when there's a problem with it.
+func (s *Service) validateAgainstBranch(ctx context.Context, in PlaceOrderInput) ([]OrderItem, int64, *Slot, []Problem, error) {
 	var problems []Problem
 
 	info, err := s.queries.GetBranchInfo(ctx, in.BranchID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, 0, []Problem{{
+		return nil, 0, nil, []Problem{{
 			Code: "fulfilment_unavailable", Field: "fulfillment_type",
 			Message: "This shop isn't taking online orders yet.",
 		}}, nil
 	}
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, 0, nil, nil, err
 	}
 
 	if (in.FulfillmentType == "delivery" && !info.Delivery) ||
@@ -275,22 +280,17 @@ func (s *Service) validateAgainstBranch(ctx context.Context, in PlaceOrderInput)
 		})
 	}
 
-	var dateProblem *Problem
-	if in.FulfillmentType == "collection" {
-		dateProblem, err = s.checkCollectionToday(ctx, in.BranchID, in.FulfillmentDate)
-	} else {
-		dateProblem, err = s.checkDate(ctx, in.BranchID, info.Timezone, in.FulfillmentDate)
-	}
+	slot, whenProblem, err := s.checkSlot(ctx, info, in.FulfillmentDate, in.FulfillmentSlot)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, 0, nil, nil, err
 	}
-	if dateProblem != nil {
-		problems = append(problems, *dateProblem)
+	if whenProblem != nil {
+		problems = append(problems, *whenProblem)
 	}
 
 	priced, itemProblems, err := s.priceItems(ctx, in.BranchID, in.Items)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, 0, nil, nil, err
 	}
 	problems = append(problems, itemProblems...)
 
@@ -325,75 +325,63 @@ func (s *Service) validateAgainstBranch(ctx context.Context, in PlaceOrderInput)
 		deliveryFee = calculateDeliveryFee(subtotal, info.DeliveryFreeOver, info.DeliveryFee)
 	}
 
-	return priced, deliveryFee, problems, nil
+	return priced, deliveryFee, slot, problems, nil
 }
 
-// checkDate checks the fulfilment date in the branch's own timezone: not in
-// the past, not too far ahead, and a day the shop is open.
-func (s *Service) checkDate(ctx context.Context, branchID uuid.UUID, timezone, dateStr string) (*Problem, error) {
-	loc, err := time.LoadLocation(timezone)
-	if err != nil {
-		loc = time.UTC
-	}
-	date, err := time.ParseInLocation("2006-01-02", dateStr, loc)
+// checkSlot checks the fulfilment day and slot in the branch's own timezone:
+// the day within the booking window and open, the slot one of that day's
+// slots, and its cut-off not passed. Whether it's full is checked when the
+// order is saved.
+func (s *Service) checkSlot(ctx context.Context, info db.BranchInfo, dateStr, slotStr string) (*Slot, *Problem, error) {
+	loc := branchLocation(info.Timezone)
+	date, err := time.ParseInLocation(time.DateOnly, dateStr, loc)
 	if err != nil {
 		// checkInput already rejected malformed dates; this is belt and braces.
-		return &Problem{Code: "invalid", Field: "fulfillment_date", Message: "Choose a valid date."}, nil
+		return nil, &Problem{Code: "invalid", Field: "fulfillment_date", Message: "Choose a valid date."}, nil
 	}
 
-	if !isDateAllowed(date, s.now()) {
-		return &Problem{
+	now := s.now()
+	if !isDateAllowed(date, now) {
+		return nil, &Problem{
 			Code: "invalid_date", Field: "fulfillment_date",
-			Message: fmt.Sprintf("Choose a delivery day within the next %d days.", maxDeliveryDaysAhead),
+			Message: fmt.Sprintf("Choose a day within the next %d days.", maxDaysAhead),
 		}, nil
 	}
 
-	hours, err := s.queries.ListBranchOpeningHours(ctx, branchID)
+	hours, err := s.queries.ListBranchOpeningHours(ctx, info.BranchID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pgDate := toPgDate(date)
 	exceptions, err := s.queries.ListBranchHoursExceptions(ctx, db.ListBranchHoursExceptionsParams{
-		BranchID: branchID, FromDate: pgDate, ToDate: pgDate,
+		BranchID: info.BranchID, FromDate: pgDate, ToDate: pgDate,
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !isOpenOn(date, hours, exceptions) {
-		return &Problem{
+		return nil, &Problem{
 			Code: "invalid_date", Field: "fulfillment_date",
 			Message: "The shop is closed on that day. Please choose another date.",
 		}, nil
 	}
-	return nil, nil
-}
 
-// checkCollectionToday: collection orders are for today only, and only
-// until the shop's last-orders time.
-func (s *Service) checkCollectionToday(ctx context.Context, branchID uuid.UUID, dateStr string) (*Problem, error) {
-	day, err := s.CollectionToday(ctx, branchID)
-	if err != nil {
-		return nil, err
+	for _, slot := range daySlots(date, loc, hours, exceptions) {
+		if slot.Start.Format("15:04") != slotStr {
+			continue
+		}
+		if !slotOpen(slot, now, info.SlotCutoffMinutes) {
+			return nil, &Problem{
+				Code: "slot_closed", Field: "fulfillment_slot",
+				Message: "That time is no longer available. Please choose another.",
+			}, nil
+		}
+		// The slot's day is today or later; when it's today, exceptions
+		// (loaded for that day) are today's, as isScheduled needs.
+		slot.Scheduled = isScheduled(now, slot, hours, exceptions)
+		return &slot, nil, nil
 	}
-	switch {
-	case day == nil:
-		return &Problem{
-			Code: "ordering_closed", Field: "fulfillment_date",
-			Message: "The shop is closed for collection today. Please come back tomorrow.",
-		}, nil
-	case dateStr != day.Date:
-		return &Problem{
-			Code: "invalid_date", Field: "fulfillment_date",
-			Message: "Collection orders are for today only.",
-		}, nil
-	case !day.Accepting:
-		return &Problem{
-			Code: "ordering_closed", Field: "fulfillment_date",
-			Message: fmt.Sprintf("Last orders for collection today were at %s. Please come back tomorrow.",
-				day.LastOrderAt.Format("15:04")),
-		}, nil
-	}
-	return nil, nil
+	return nil, &Problem{Code: "invalid_slot", Field: "fulfillment_slot", Message: "Choose one of the times shown."}, nil
 }
 
 // priceItems checks every basket line against the branch in ONE query and
@@ -446,8 +434,9 @@ func (s *Service) priceItems(ctx context.Context, branchID uuid.UUID, items []It
 	return priced, problems, nil
 }
 
-// insert saves the order and its lines in one transaction.
-func (s *Service) insert(ctx context.Context, in PlaceOrderInput, hash []byte, items []OrderItem, subtotal, deliveryFee, total int64) (Order, bool, error) {
+// insert saves the order and its lines in one transaction, if its slot still
+// has a place.
+func (s *Service) insert(ctx context.Context, in PlaceOrderInput, hash []byte, slot *Slot, items []OrderItem, subtotal, deliveryFee, total int64) (Order, bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Order{}, false, err
@@ -455,17 +444,38 @@ func (s *Service) insert(ctx context.Context, in PlaceOrderInput, hash []byte, i
 	defer tx.Rollback(ctx) // no-op after Commit
 	q := s.queries.WithTx(tx)
 
+	// The branch row lock makes checkouts for this branch count and insert
+	// one at a time, so two can't both take a slot's last place.
+	maxOrders, err := q.LockBranchSlots(ctx, in.BranchID)
+	if err != nil {
+		return Order{}, false, err
+	}
+	slotDate, slotStart := toPgDate(slot.Start), clockOf(slot.Start)
+	counts, err := q.CountSlotOrders(ctx, db.CountSlotOrdersParams{BranchID: in.BranchID, FromDate: slotDate, ToDate: slotDate})
+	if err != nil {
+		return Order{}, false, err
+	}
+	for _, c := range counts {
+		if c.SlotStart == slotStart && c.Orders >= maxOrders {
+			return Order{}, false, &ValidationError{Problems: []Problem{{
+				Code: "slot_full", Field: "fulfillment_slot",
+				Message: "That time has just filled up. Please choose another.",
+			}}}
+		}
+	}
+
 	reference, err := q.NextOrderReference(ctx)
 	if err != nil {
 		return Order{}, false, err
 	}
 
-	date, _ := time.Parse("2006-01-02", in.FulfillmentDate) // validated already
 	params := db.InsertOrderParams{
 		BranchID:       in.BranchID,
 		Reference:      reference,
 		FulfilmentType: in.FulfillmentType,
-		FulfilmentDate: toPgDate(date),
+		FulfilmentDate: slotDate,
+		SlotStart:      slotStart,
+		SlotEnd:        clockOf(slot.End),
 		CustomerName:   strings.TrimSpace(in.CustomerName),
 		CustomerEmail:  strings.TrimSpace(in.CustomerEmail),
 		CustomerPhone:  strings.TrimSpace(in.CustomerPhone),
@@ -485,6 +495,10 @@ func (s *Service) insert(ctx context.Context, in PlaceOrderInput, hash []byte, i
 		TermsAcceptedAt:    pgtype.Timestamptz{Time: s.now(), Valid: true},
 		Status:             AwaitingPayment,
 		PaymentDeadline:    pgtype.Timestamptz{Time: s.now().Add(s.timeouts.Payment), Valid: true},
+	}
+	if slot.Scheduled {
+		// Paying sets accept_deadline to this instead of a few minutes away.
+		params.ScheduledFor = pgtype.Timestamptz{Time: slot.Start, Valid: true}
 	}
 	if in.CustomerAccountID != nil {
 		params.CustomerAccountID = pgtype.UUID{Bytes: *in.CustomerAccountID, Valid: true}
@@ -943,7 +957,7 @@ func requestHash(in PlaceOrderInput) []byte {
 		expected = strconv.FormatInt(*in.ExpectedTotal, 10)
 	}
 	for _, field := range []string{
-		in.FulfillmentType, in.FulfillmentDate,
+		in.FulfillmentType, in.FulfillmentDate, in.FulfillmentSlot,
 		in.CustomerName, in.CustomerEmail, in.CustomerPhone,
 		in.AddressLine1, in.AddressLine2, in.City, strings.ToUpper(in.Postcode),
 		in.Notes, expected,
@@ -965,6 +979,8 @@ func toOrder(row db.Order, items []OrderItem) Order {
 		Status:          row.Status,
 		FulfilmentType:  row.FulfilmentType,
 		FulfilmentDate:  row.FulfilmentDate.Time.Format("2006-01-02"),
+		Slot:            SlotOf(row.SlotStart, row.SlotEnd),
+		Scheduled:       row.ScheduledFor.Valid,
 		CustomerName:    row.CustomerName,
 		CustomerEmail:   row.CustomerEmail,
 		CustomerPhone:   row.CustomerPhone,

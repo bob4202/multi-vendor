@@ -25,10 +25,7 @@ export interface BranchInfo {
     postcode: string | null
   }
   fulfilment: {
-    collection: {
-      enabled: boolean
-      last_order_minutes: number // collection orders close this long before closing
-    }
+    collection: { enabled: boolean }
     delivery: {
       enabled: boolean
       fee: number // pence
@@ -39,13 +36,9 @@ export interface BranchInfo {
   }
   opening_hours: OpeningHour[]
   closures: Closure[]
-  // Today's collection window; null = closed today or no collection.
-  collection_today: {
-    date: string
-    last_order_at: string // ISO
-    closes_at: string
-    accepting: boolean // false once last orders have passed
-  } | null
+  // One-hour slots open for orders, now through today + 5, in date then
+  // start order (branch-local "HH:MM"). available = false: full.
+  slots: { date: string; start: string; end: string; available: boolean }[]
   // Card is the only way to pay: false = checkout is closed.
   payments: { enabled: boolean }
 }

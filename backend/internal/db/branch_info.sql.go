@@ -105,7 +105,7 @@ func (q *Queries) DeleteBranchOpeningHours(ctx context.Context, branchID uuid.UU
 }
 
 const getBranchInfo = `-- name: GetBranchInfo :one
-SELECT branch_id, phone, email, address_line_1, address_line_2, city, postal_code, country, timezone, collection, delivery, delivery_fee, delivery_free_over, delivery_min_order, delivery_postcode_prefixes, created_at, updated_at, last_order_minutes FROM branch_info WHERE branch_id = $1
+SELECT branch_id, phone, email, address_line_1, address_line_2, city, postal_code, country, timezone, collection, delivery, delivery_fee, delivery_free_over, delivery_min_order, delivery_postcode_prefixes, created_at, updated_at, slot_cutoff_minutes, slot_max_orders FROM branch_info WHERE branch_id = $1
 `
 
 func (q *Queries) GetBranchInfo(ctx context.Context, branchID uuid.UUID) (BranchInfo, error) {
@@ -129,7 +129,8 @@ func (q *Queries) GetBranchInfo(ctx context.Context, branchID uuid.UUID) (Branch
 		&i.DeliveryPostcodePrefixes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.LastOrderMinutes,
+		&i.SlotCutoffMinutes,
+		&i.SlotMaxOrders,
 	)
 	return i, err
 }
@@ -207,15 +208,28 @@ func (q *Queries) ListBranchOpeningHours(ctx context.Context, branchID uuid.UUID
 	return items, nil
 }
 
+const lockBranchSlots = `-- name: LockBranchSlots :one
+SELECT slot_max_orders FROM branch_info WHERE branch_id = $1 FOR UPDATE
+`
+
+// Taken in the order transaction before counting a slot's orders, so two
+// checkouts racing for the last place run one after the other.
+func (q *Queries) LockBranchSlots(ctx context.Context, branchID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, lockBranchSlots, branchID)
+	var slot_max_orders int32
+	err := row.Scan(&slot_max_orders)
+	return slot_max_orders, err
+}
+
 const upsertBranchInfo = `-- name: UpsertBranchInfo :one
 INSERT INTO branch_info (
     branch_id, phone, email, address_line_1, address_line_2, city, postal_code, country, timezone,
     collection, delivery, delivery_fee, delivery_free_over, delivery_min_order, delivery_postcode_prefixes,
-    last_order_minutes
+    slot_cutoff_minutes, slot_max_orders
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13, $14, $15,
-    $16
+    $16, $17
 )
 ON CONFLICT (branch_id) DO UPDATE SET
     phone = EXCLUDED.phone,
@@ -232,8 +246,9 @@ ON CONFLICT (branch_id) DO UPDATE SET
     delivery_free_over = EXCLUDED.delivery_free_over,
     delivery_min_order = EXCLUDED.delivery_min_order,
     delivery_postcode_prefixes = EXCLUDED.delivery_postcode_prefixes,
-    last_order_minutes = EXCLUDED.last_order_minutes
-RETURNING branch_id, phone, email, address_line_1, address_line_2, city, postal_code, country, timezone, collection, delivery, delivery_fee, delivery_free_over, delivery_min_order, delivery_postcode_prefixes, created_at, updated_at, last_order_minutes
+    slot_cutoff_minutes = EXCLUDED.slot_cutoff_minutes,
+    slot_max_orders = EXCLUDED.slot_max_orders
+RETURNING branch_id, phone, email, address_line_1, address_line_2, city, postal_code, country, timezone, collection, delivery, delivery_fee, delivery_free_over, delivery_min_order, delivery_postcode_prefixes, created_at, updated_at, slot_cutoff_minutes, slot_max_orders
 `
 
 type UpsertBranchInfoParams struct {
@@ -252,7 +267,8 @@ type UpsertBranchInfoParams struct {
 	DeliveryFreeOver         *int64    `json:"delivery_free_over"`
 	DeliveryMinOrder         int64     `json:"delivery_min_order"`
 	DeliveryPostcodePrefixes []string  `json:"delivery_postcode_prefixes"`
-	LastOrderMinutes         int32     `json:"last_order_minutes"`
+	SlotCutoffMinutes        int32     `json:"slot_cutoff_minutes"`
+	SlotMaxOrders            int32     `json:"slot_max_orders"`
 }
 
 func (q *Queries) UpsertBranchInfo(ctx context.Context, arg UpsertBranchInfoParams) (BranchInfo, error) {
@@ -272,7 +288,8 @@ func (q *Queries) UpsertBranchInfo(ctx context.Context, arg UpsertBranchInfoPara
 		arg.DeliveryFreeOver,
 		arg.DeliveryMinOrder,
 		arg.DeliveryPostcodePrefixes,
-		arg.LastOrderMinutes,
+		arg.SlotCutoffMinutes,
+		arg.SlotMaxOrders,
 	)
 	var i BranchInfo
 	err := row.Scan(
@@ -293,7 +310,8 @@ func (q *Queries) UpsertBranchInfo(ctx context.Context, arg UpsertBranchInfoPara
 		&i.DeliveryPostcodePrefixes,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.LastOrderMinutes,
+		&i.SlotCutoffMinutes,
+		&i.SlotMaxOrders,
 	)
 	return i, err
 }

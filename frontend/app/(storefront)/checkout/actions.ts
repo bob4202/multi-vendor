@@ -48,7 +48,11 @@ export async function placeOrder(
   const type = text(formData, "fulfilment_type") as FulfilmentType
   const request: PlaceOrderRequest = {
     items,
-    fulfilment: { type, date: text(formData, "fulfilment_date") },
+    fulfilment: {
+      type,
+      date: text(formData, "fulfilment_date"),
+      slot: text(formData, "fulfilment_slot"),
+    },
     customer: {
       name: text(formData, "name"),
       email: text(formData, "email"),

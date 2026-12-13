@@ -9,12 +9,31 @@ SELECT
 -- The service treats that as a replay and loads the existing order with
 -- GetOrderByBranchAndIdempotencyKey. This also covers two identical requests
 -- racing each other - the loser gets ErrNoRows instead of a unique violation.
-INSERT INTO orders (branch_id, reference, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, subtotal, delivery_fee, total, idempotency_key, request_hash, accept_deadline, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, status, payment_deadline)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+INSERT INTO orders (branch_id, reference, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, subtotal, delivery_fee, total, idempotency_key, request_hash, accept_deadline, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, status, payment_deadline, slot_start, slot_end, scheduled_for)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 ON CONFLICT (branch_id, idempotency_key)
     DO NOTHING
 RETURNING
     *;
+
+-- name: CountSlotOrders :many
+-- Places taken in each slot between two dates. Every order holds its place
+-- unless it was rejected, cancelled or not collected.
+SELECT
+    fulfilment_date,
+    slot_start,
+    count(*)::int AS orders
+FROM
+    orders
+WHERE
+    branch_id = sqlc.arg ('branch_id')
+    AND fulfilment_date BETWEEN sqlc.arg ('from_date')::date AND sqlc.arg ('to_date')::date
+    AND slot_start IS NOT NULL
+    AND status NOT IN ('rejected', 'cancelled', 'no_show')
+    AND deleted = FALSE
+GROUP BY
+    fulfilment_date,
+    slot_start;
 
 -- name: InsertOrderItem :exec
 -- A new line costs what was ordered: charged_total starts as line_total.

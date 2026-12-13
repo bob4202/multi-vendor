@@ -18,8 +18,22 @@ import (
 )
 
 type orderFulfilmentResponse struct {
-	Type string `json:"type"`
-	Date string `json:"date"`
+	Type string             `json:"type"`
+	Date string             `json:"date"`
+	Slot *orderSlotResponse `json:"slot"` // null for orders from before slots
+}
+
+type orderSlotResponse struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+func toOrderFulfilment(typ, date string, slot *store.OrderSlot) orderFulfilmentResponse {
+	f := orderFulfilmentResponse{Type: typ, Date: date}
+	if slot != nil {
+		f.Slot = &orderSlotResponse{Start: slot.Start, End: slot.End}
+	}
+	return f
 }
 
 type orderCustomerResponse struct {
@@ -46,6 +60,7 @@ type vendorOrderSummaryResponse struct {
 	Total          int64                   `json:"total"`
 	CreatedAt      time.Time               `json:"created_at"`
 	AcceptDeadline time.Time               `json:"accept_deadline"` // pending orders are cancelled after this
+	Scheduled      bool                    `json:"scheduled"`       // accept_deadline is the slot's start, not a countdown
 	// A substitution is waiting for the customer's answer.
 	AwaitingCustomer bool `json:"awaiting_customer"`
 	// Ready collection orders: collect by then, or it becomes a no-show.
@@ -58,12 +73,13 @@ func toVendorOrderSummary(o db.Order, itemCount int32, awaiting bool, payment *s
 		Reference:        o.Reference,
 		Status:           o.Status,
 		Payment:          toPaymentResponse(payment),
-		Fulfilment:       orderFulfilmentResponse{Type: o.FulfilmentType, Date: o.FulfilmentDate.Time.Format(time.DateOnly)},
+		Fulfilment:       toOrderFulfilment(o.FulfilmentType, o.FulfilmentDate.Time.Format(time.DateOnly), store.SlotOf(o.SlotStart, o.SlotEnd)),
 		Customer:         orderCustomerResponse{Name: o.CustomerName, Email: o.CustomerEmail, Phone: o.CustomerPhone},
 		ItemCount:        itemCount,
 		Total:            o.Total,
 		CreatedAt:        o.CreatedAt.Time,
 		AcceptDeadline:   o.AcceptDeadline.Time,
+		Scheduled:        o.ScheduledFor.Valid,
 		AwaitingCustomer: awaiting,
 		CollectBy:        optionalTime(o.CollectBy.Time, o.CollectBy.Valid),
 	}
@@ -109,6 +125,7 @@ type vendorOrderDetailResponse struct {
 	CreatedAt       time.Time                   `json:"created_at"`
 	UpdatedAt       time.Time                   `json:"updated_at"`
 	AcceptDeadline  time.Time                   `json:"accept_deadline"`
+	Scheduled       bool                        `json:"scheduled"`
 	AcceptedAt      *time.Time                  `json:"accepted_at"`
 	CancelledAt     *time.Time                  `json:"cancelled_at"`
 
@@ -293,7 +310,7 @@ func (s *Server) writeOrderDetail(w http.ResponseWriter, r *http.Request, status
 		Reference:       o.Reference,
 		Status:          o.Status,
 		NextStatuses:    portal.NextStatusesFor(o, full.AwaitingCustomer(), paymentStatus),
-		Fulfilment:      orderFulfilmentResponse{Type: o.FulfilmentType, Date: o.FulfilmentDate.Time.Format(time.DateOnly)},
+		Fulfilment:      toOrderFulfilment(o.FulfilmentType, o.FulfilmentDate.Time.Format(time.DateOnly), store.SlotOf(o.SlotStart, o.SlotEnd)),
 		Customer:        orderCustomerResponse{Name: o.CustomerName, Email: o.CustomerEmail, Phone: o.CustomerPhone},
 		Notes:           o.Notes,
 		RejectionReason: o.RejectionReason,
@@ -305,6 +322,7 @@ func (s *Server) writeOrderDetail(w http.ResponseWriter, r *http.Request, status
 		CreatedAt:       o.CreatedAt.Time,
 		UpdatedAt:       o.UpdatedAt.Time,
 		AcceptDeadline:  o.AcceptDeadline.Time,
+		Scheduled:       o.ScheduledFor.Valid,
 		AcceptedAt:      optionalTime(o.AcceptedAt.Time, o.AcceptedAt.Valid),
 		CancelledAt:     optionalTime(o.CancelledAt.Time, o.CancelledAt.Valid),
 
@@ -351,9 +369,9 @@ func parsePage(r *http.Request) (page, pageSize int) {
 func vendorRowOrder(o db.ListVendorOrdersRow) db.Order {
 	return db.Order{
 		ID: o.ID, Reference: o.Reference, Status: o.Status, FulfilmentType: o.FulfilmentType,
-		FulfilmentDate: o.FulfilmentDate, CustomerName: o.CustomerName, CustomerEmail: o.CustomerEmail,
+		FulfilmentDate: o.FulfilmentDate, SlotStart: o.SlotStart, SlotEnd: o.SlotEnd, CustomerName: o.CustomerName, CustomerEmail: o.CustomerEmail,
 		CustomerPhone: o.CustomerPhone, Total: o.Total, CreatedAt: o.CreatedAt,
-		AcceptDeadline: o.AcceptDeadline, CollectBy: o.CollectBy,
+		AcceptDeadline: o.AcceptDeadline, CollectBy: o.CollectBy, ScheduledFor: o.ScheduledFor,
 	}
 }
 
@@ -390,9 +408,9 @@ func (s *Server) handleVendorLookupOrder(w http.ResponseWriter, r *http.Request)
 	for _, o := range rows {
 		data = append(data, toVendorOrderSummary(db.Order{
 			ID: o.ID, Reference: o.Reference, Status: o.Status, FulfilmentType: o.FulfilmentType,
-			FulfilmentDate: o.FulfilmentDate, CustomerName: o.CustomerName, CustomerEmail: o.CustomerEmail,
+			FulfilmentDate: o.FulfilmentDate, SlotStart: o.SlotStart, SlotEnd: o.SlotEnd, CustomerName: o.CustomerName, CustomerEmail: o.CustomerEmail,
 			CustomerPhone: o.CustomerPhone, Total: o.Total, CreatedAt: o.CreatedAt,
-			AcceptDeadline: o.AcceptDeadline, CollectBy: o.CollectBy,
+			AcceptDeadline: o.AcceptDeadline, CollectBy: o.CollectBy, ScheduledFor: o.ScheduledFor,
 		}, o.ItemCount, o.AwaitingCustomer, paymentByOrder[o.ID]))
 	}
 	// Codes are random, so two open orders sharing one is rare - but if it

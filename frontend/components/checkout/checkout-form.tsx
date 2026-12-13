@@ -10,7 +10,14 @@ import {
 } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { CircleAlert, Info, Loader2, Lock, ShoppingBag } from "lucide-react"
+import {
+  CalendarX,
+  CircleAlert,
+  Info,
+  Loader2,
+  Lock,
+  ShoppingBag,
+} from "lucide-react"
 
 import {
   placeOrder,
@@ -20,10 +27,10 @@ import {
 import { useCart } from "@/components/cart/cart-provider"
 import { CartSuggestions } from "@/components/cart/cart-suggestions"
 import { CheckoutSection } from "@/components/checkout/checkout-section"
-import { CollectionToday } from "@/components/checkout/collection-today"
 import { DateChips } from "@/components/checkout/date-chips"
 import { FulfilmentPicker } from "@/components/checkout/fulfilment-picker"
 import { MobileOrderBar } from "@/components/checkout/mobile-order-bar"
+import { SlotPicker } from "@/components/checkout/slot-picker"
 import { CheckboxField } from "@/components/common/checkbox-field"
 import { EmptyState } from "@/components/common/empty-state"
 import { FormField } from "@/components/common/form-field"
@@ -40,11 +47,11 @@ import {
   deliveryFee,
   deliversTo,
   looksLikePostcode,
-  nextOpeningLabel,
-  upcomingOpenDays,
+  nextSlotLabel,
+  slotDays,
 } from "@/lib/fulfilment"
 import { rememberPayingOrder } from "@/lib/cart"
-import { formatPrice, formatTime } from "@/lib/format"
+import { formatPrice } from "@/lib/format"
 import { TERMS_VERSION } from "@/lib/customer/constants"
 import type { BranchInfo } from "@/types/branch"
 import type { Customer } from "@/types/customer"
@@ -62,15 +69,27 @@ function CheckoutForm({
   const router = useRouter()
   const { items, ready, totalPrice, refreshProducts, removeItem } = useCart()
   const { collection, delivery } = branch.fulfilment
-  // Collection is same-day only, until the shop's last orders.
-  const today = branch.collection_today
-  const collectionOpen = collection.enabled && !!today?.accepting
+  const nextSlot = nextSlotLabel(branch)
 
   const [type, setType] = useState<FulfilmentType>(
-    collectionOpen || !delivery.enabled ? "collection" : "delivery"
+    collection.enabled || !delivery.enabled ? "collection" : "delivery"
   )
-  const days = useMemo(() => upcomingOpenDays(branch), [branch])
-  const [date, setDate] = useState(days[0]?.date ?? "")
+  // Both types book a one-hour slot: a day, then a time on it.
+  const days = useMemo(() => slotDays(branch), [branch])
+  const [pickedDate, setPickedDate] = useState("")
+  const [pickedSlot, setPickedSlot] = useState("")
+  // Fresh slots (after a refresh) can drop the picked day or time.
+  const date = days.some((d) => d.date === pickedDate)
+    ? pickedDate
+    : (days[0]?.date ?? "")
+  const daySlots = branch.slots.filter((s) => s.date === date)
+  const maxSlots = Math.max(
+    0,
+    ...days.map((d) => branch.slots.filter((s) => s.date === d.date).length)
+  )
+  const slot = daySlots.some((s) => s.start === pickedSlot && s.available)
+    ? pickedSlot
+    : ""
   const [allowSubstitutions, setAllowSubstitutions] = useState(true)
   const [termsAccepted, setTermsAccepted] = useState(false)
   const [postcode, setPostcode] = useState("")
@@ -117,15 +136,14 @@ function CheckoutForm({
     else router.replace(`/orders/${state.orderId}`)
   }, [state, router])
 
-  // A price changed between checking and submitting - fetch again.
+  // A price changed between checking and submitting - fetch again. A slot
+  // filled up or closed - fetch the shop's slots again.
   useEffect(() => {
-    if (
-      state.status === "error" &&
-      state.issues.some((i) => i.code === "price_changed")
-    ) {
-      setChecked(false)
-    }
-  }, [state])
+    if (state.status !== "error") return
+    if (state.issues.some((i) => i.code === "price_changed")) setChecked(false)
+    if (state.issues.some((i) => i.field === "fulfillment_slot"))
+      router.refresh()
+  }, [state, router])
 
   const issues: OrderIssue[] = state.status === "error" ? state.issues : []
   const fieldError = (field: string) =>
@@ -149,6 +167,24 @@ function CheckoutForm({
       />
     )
   }
+  if (days.length === 0 && state.status !== "ok") {
+    return (
+      <EmptyState
+        icon={CalendarX}
+        title="No times left to book"
+        description="Every collection and delivery time for the next few days is taken. Please check back soon. Your basket is saved."
+        action={
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href="/shop" />}
+          >
+            Back to the shop
+          </Button>
+        }
+      />
+    )
+  }
 
   const available = items.filter((i) => !unavailable.has(i.product.id))
   const subtotal = available.reduce(
@@ -156,8 +192,6 @@ function CheckoutForm({
     0
   )
   const isDelivery = type === "delivery"
-  const fulfilmentDate = isDelivery ? date : (today?.date ?? "")
-  const canFulfil = isDelivery ? !!date : collectionOpen
   const fee = isDelivery ? deliveryFee(branch, subtotal) : 0
   const total = subtotal + fee
   const belowMin = isDelivery && subtotal < delivery.min_order
@@ -174,17 +208,13 @@ function CheckoutForm({
   const blockReason: React.ReactNode =
     available.length === 0 ? (
       "Nothing in your basket is available right now."
-    ) : !canFulfil ? (
-      isDelivery ? (
-        "There are no delivery days available right now."
-      ) : (
-        "Collection has closed for today. Choose delivery instead."
-      )
+    ) : !slot ? (
+      `Choose a ${isDelivery ? "delivery" : "collection"} time.`
     ) : belowMin ? (
       <>
         Delivery needs a minimum order of <Price pence={delivery.min_order} />.
         Add <Price pence={delivery.min_order - subtotal} /> more
-        {collectionOpen ? ", or choose collection." : "."}
+        {collection.enabled ? ", or choose collection." : "."}
       </>
     ) : !termsAccepted ? (
       "Tick the box above to agree to the terms."
@@ -261,13 +291,11 @@ function CheckoutForm({
             options={[
               {
                 value: "collection",
-                title: "Collect today",
-                description: !collection.enabled
-                  ? "Not available from this shop"
-                  : collectionOpen
-                    ? `Order by ${formatTime(today!.last_order_at)}`
-                    : `Closed for today${nextOpeningLabel(branch) ? ` · ${nextOpeningLabel(branch)}` : ""}`,
-                disabled: !collectionOpen,
+                title: "Collection",
+                description: collection.enabled
+                  ? (nextSlot ?? "Free, from the shop")
+                  : "Not available from this shop",
+                disabled: !collection.enabled,
               },
               {
                 value: "delivery",
@@ -285,41 +313,26 @@ function CheckoutForm({
 
         <CheckoutSection
           step={2}
-          title={isDelivery ? "Delivery day" : "Collection"}
+          title={isDelivery ? "Delivery time" : "Collection time"}
+          description={
+            !isDelivery && branch.address.line1
+              ? `From ${[branch.address.line1, branch.address.postcode].filter(Boolean).join(", ")}`
+              : undefined
+          }
         >
-          {!isDelivery ? (
-            <>
-              <input
-                type="hidden"
-                name="fulfilment_date"
-                value={fulfilmentDate}
-              />
-              <CollectionToday
-                today={today}
-                address={
-                  branch.address.line1
-                    ? `${branch.address.line1}${branch.address.postcode ? `, ${branch.address.postcode}` : ""}`
-                    : undefined
-                }
-              />
-              {fieldError("fulfillment_date") && (
-                <p className="text-xs text-destructive">
-                  {fieldError("fulfillment_date")}
-                </p>
-              )}
-            </>
-          ) : days.length > 0 ? (
-            <DateChips
-              days={days}
-              value={date}
-              onChange={setDate}
-              error={fieldError("fulfillment_date")}
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              The shop has no open days coming up. Please check back soon.
-            </p>
-          )}
+          <DateChips
+            days={days}
+            value={date}
+            onChange={setPickedDate}
+            error={fieldError("fulfillment_date")}
+          />
+          <SlotPicker
+            slots={daySlots}
+            maxSlots={maxSlots}
+            value={slot}
+            onChange={setPickedSlot}
+            error={fieldError("fulfillment_slot")}
+          />
         </CheckoutSection>
 
         <CheckoutSection

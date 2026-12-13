@@ -58,7 +58,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 **Storefront** (one deployment per branch)
 - Home page with the shop's collection and delivery terms up front; About page with hours, contact and delivery areas
 - Shop with categories, search, sorting and a featured row; product pages with gallery, quantity picker and related products
-- Basket per branch, with suggestions and progress towards the delivery minimum and free delivery; checkout for same-day collection or delivery, prices re-checked by the API
+- Basket per branch, with suggestions and progress towards the delivery minimum and free delivery; checkout for collection or delivery in a one-hour time slot up to 5 days ahead, prices re-checked by the API
 - Customer accounts with email-code sign-in and order history
 - Live order page (SSE): accept countdown, collection code, substitution answers, email and Web Push updates
 - Card payment on the provider's hosted page; the shop only sees an order once the card is held
@@ -99,7 +99,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 - Logging and error tracking (Sentry, plus shipping the API's JSON logs)
 - Platform billing: monthly fees and/or a per-order cut, payouts via Stripe Connect
 - Product search by PLU or barcode
-- Product size and price per kg, vendor dashboard, vendor product availability toggle, API-side delivery cut-off (contracts under "Proposed" in api.md)
+- Product size and price per kg, vendor dashboard, vendor product availability toggle (contracts under "Proposed" in api.md)
 - Privacy policy page (needed before launch), Contact and FAQ
 - Fix ESLint (eslint 10 doesn't work with the React plugin in eslint-config-next)
 

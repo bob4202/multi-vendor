@@ -18,6 +18,7 @@ func validInput() PlaceOrderInput {
 		},
 		FulfillmentType: "collection",
 		FulfillmentDate: "2026-10-12",
+		FulfillmentSlot: "10:00",
 		CustomerName:    "Amina Khan",
 		CustomerEmail:   "amina@example.com",
 		CustomerPhone:   "07700 900123",
@@ -55,6 +56,7 @@ func TestCheckInput(t *testing.T) {
 		// Fulfilment type.
 		{"empty fulfilment type", func(in *PlaceOrderInput) { in.FulfillmentType = "" }, []string{"fulfillment_type"}},
 		{"unknown fulfilment type", func(in *PlaceOrderInput) { in.FulfillmentType = "pickup" }, []string{"fulfillment_type"}},
+		{"missing slot", func(in *PlaceOrderInput) { in.FulfillmentSlot = "" }, []string{"fulfillment_slot"}},
 
 		// Terms and phone.
 		{"terms not accepted", func(in *PlaceOrderInput) { in.TermsVersion = "" }, []string{"terms"}},

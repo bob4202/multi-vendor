@@ -104,7 +104,10 @@ export default async function OrderPage({ params, searchParams }: Props) {
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
             Placed {formatDateTime(order.created_at)}
             {order.status === "pending" && (
-              <AcceptCountdown deadline={order.accept_deadline} />
+              <AcceptCountdown
+                deadline={order.accept_deadline}
+                scheduled={order.scheduled}
+              />
             )}
           </span>
         }
@@ -251,10 +254,7 @@ export default async function OrderPage({ params, searchParams }: Props) {
             title="Fulfilment"
             className="flex flex-col gap-2 text-sm"
           >
-            <FulfilmentLabel
-              type={order.fulfilment.type}
-              date={order.fulfilment.date}
-            />
+            <FulfilmentLabel fulfilment={order.fulfilment} />
             {order.status === "ready" && order.collect_by && (
               <CollectByBadge collectBy={order.collect_by} />
             )}

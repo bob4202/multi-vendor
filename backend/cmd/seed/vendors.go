@@ -299,6 +299,9 @@ func insertSeedOrder(ctx context.Context, pool *pgxpool.Pool, b seedBranch, bran
 		readyAt, collectBy = &at, &by
 	}
 
+	// Spread the demo orders over the 10:00-15:00 slots.
+	slotStart := fmt.Sprintf("%02d:00", 10+len(o.key)%6)
+
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -314,7 +317,8 @@ func insertSeedOrder(ctx context.Context, pool *pgxpool.Pool, b seedBranch, bran
 			notes, rejection_reason, subtotal, delivery_fee, total,
 			idempotency_key, request_hash, created_at, updated_at,
 			accept_deadline, accepted_at, cancelled_at,
-			collection_code, ready_at, collect_by, terms_version, terms_accepted_at
+			collection_code, ready_at, collect_by, terms_version, terms_accepted_at,
+			slot_start, slot_end
 		) VALUES (
 			$1, 'TH-' || nextval('order_reference_seq'), $2, $3, $4,
 			$5, $6, $7,
@@ -322,7 +326,8 @@ func insertSeedOrder(ctx context.Context, pool *pgxpool.Pool, b seedBranch, bran
 			$11, $12, $13, $14, $13::bigint + $14::bigint,
 			$15, $16, $17, $18,
 			$19, $20, $21,
-			$22, $23, $24, 'seed', $17
+			$22, $23, $24, 'seed', $17,
+			$25::time, $25::time + interval '1 hour'
 		)
 		ON CONFLICT (branch_id, idempotency_key) DO NOTHING
 		RETURNING id`,
@@ -333,6 +338,7 @@ func insertSeedOrder(ctx context.Context, pool *pgxpool.Pool, b seedBranch, bran
 		key, hash[:], placedAt, updatedAt,
 		acceptDeadline, acceptedAt, cancelledAt,
 		collectionCode, readyAt, collectBy,
+		slotStart,
 	).Scan(&orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil // already seeded

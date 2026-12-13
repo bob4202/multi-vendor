@@ -47,13 +47,13 @@ func isOpenOn(date time.Time, hours []db.BranchOpeningHour, exceptions []db.Bran
 	return false
 }
 
-// maxDeliveryDaysAhead: a card hold lasts about 7 days and the money is taken
-// at ready, so delivery can be booked at most this many days after today
+// maxDaysAhead: a card hold lasts about 7 days and the money is taken
+// at ready, so an order can be booked at most this many days after today
 // (today + 5 inclusive), leaving about 2 days of margin. PAY-22.
-const maxDeliveryDaysAhead = 5
+const maxDaysAhead = 5
 
-// isDateAllowed reports whether date is a valid delivery date: not before
-// today and at most maxDeliveryDaysAhead days ahead, both measured in date's timezone - so date must
+// isDateAllowed reports whether date is a valid fulfilment date: not before
+// today and at most maxDaysAhead days ahead, both measured in date's timezone - so date must
 // already be in the branch's timezone. now is passed in rather than read from
 // the clock so tests can control it.
 func isDateAllowed(date, now time.Time) bool {
@@ -66,7 +66,7 @@ func isDateAllowed(date, now time.Time) bool {
 		return false
 	}
 
-	latest := today.AddDate(0, 0, maxDeliveryDaysAhead)
+	latest := today.AddDate(0, 0, maxDaysAhead)
 	return !requested.After(latest)
 }
 

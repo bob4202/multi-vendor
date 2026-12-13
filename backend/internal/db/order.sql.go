@@ -26,7 +26,7 @@ WHERE
     AND accept_deadline > now()
     AND deleted = FALSE
 RETURNING
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 `
 
 type AcceptOrderParams struct {
@@ -77,6 +77,9 @@ func (q *Queries) AcceptOrder(ctx context.Context, arg AcceptOrderParams) (Order
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
@@ -147,6 +150,58 @@ func (q *Queries) CountOrderItemStates(ctx context.Context, orderID uuid.UUID) (
 	var i CountOrderItemStatesRow
 	err := row.Scan(&i.Live, &i.Awaiting)
 	return i, err
+}
+
+const countSlotOrders = `-- name: CountSlotOrders :many
+SELECT
+    fulfilment_date,
+    slot_start,
+    count(*)::int AS orders
+FROM
+    orders
+WHERE
+    branch_id = $1
+    AND fulfilment_date BETWEEN $2::date AND $3::date
+    AND slot_start IS NOT NULL
+    AND status NOT IN ('rejected', 'cancelled', 'no_show')
+    AND deleted = FALSE
+GROUP BY
+    fulfilment_date,
+    slot_start
+`
+
+type CountSlotOrdersParams struct {
+	BranchID uuid.UUID   `json:"branch_id"`
+	FromDate pgtype.Date `json:"from_date"`
+	ToDate   pgtype.Date `json:"to_date"`
+}
+
+type CountSlotOrdersRow struct {
+	FulfilmentDate pgtype.Date `json:"fulfilment_date"`
+	SlotStart      pgtype.Time `json:"slot_start"`
+	Orders         int32       `json:"orders"`
+}
+
+// Places taken in each slot between two dates. Every order holds its place
+// unless it was rejected, cancelled or not collected.
+func (q *Queries) CountSlotOrders(ctx context.Context, arg CountSlotOrdersParams) ([]CountSlotOrdersRow, error) {
+	rows, err := q.db.Query(ctx, countSlotOrders, arg.BranchID, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountSlotOrdersRow
+	for rows.Next() {
+		var i CountSlotOrdersRow
+		if err := rows.Scan(&i.FulfilmentDate, &i.SlotStart, &i.Orders); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const expireOverdueOrders = `-- name: ExpireOverdueOrders :many
@@ -271,7 +326,7 @@ func (q *Queries) GetLiveSubstitutionForItem(ctx context.Context, orderItemID uu
 
 const getOrderByBranchAndID = `-- name: GetOrderByBranchAndID :one
 SELECT
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 FROM
     orders
 WHERE
@@ -324,13 +379,16 @@ func (q *Queries) GetOrderByBranchAndID(ctx context.Context, arg GetOrderByBranc
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
 
 const getOrderByBranchAndIdempotencyKey = `-- name: GetOrderByBranchAndIdempotencyKey :one
 SELECT
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 FROM
     orders
 WHERE
@@ -383,13 +441,16 @@ func (q *Queries) GetOrderByBranchAndIdempotencyKey(ctx context.Context, arg Get
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
 
 const getOrderByID = `-- name: GetOrderByID :one
 SELECT
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 FROM
     orders
 WHERE
@@ -438,6 +499,9 @@ func (q *Queries) GetOrderByID(ctx context.Context, id uuid.UUID) (Order, error)
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
@@ -548,7 +612,7 @@ func (q *Queries) GetSubstitutionForOrder(ctx context.Context, arg GetSubstituti
 
 const getVendorOrderByBranchAndID = `-- name: GetVendorOrderByBranchAndID :one
 SELECT
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 FROM
     orders
 WHERE
@@ -603,6 +667,9 @@ func (q *Queries) GetVendorOrderByBranchAndID(ctx context.Context, arg GetVendor
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
@@ -624,12 +691,12 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 }
 
 const insertOrder = `-- name: InsertOrder :one
-INSERT INTO orders (branch_id, reference, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, subtotal, delivery_fee, total, idempotency_key, request_hash, accept_deadline, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, status, payment_deadline)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+INSERT INTO orders (branch_id, reference, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, subtotal, delivery_fee, total, idempotency_key, request_hash, accept_deadline, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, status, payment_deadline, slot_start, slot_end, scheduled_for)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
 ON CONFLICT (branch_id, idempotency_key)
     DO NOTHING
 RETURNING
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 `
 
 type InsertOrderParams struct {
@@ -657,6 +724,9 @@ type InsertOrderParams struct {
 	TermsAcceptedAt    pgtype.Timestamptz `json:"terms_accepted_at"`
 	Status             string             `json:"status"`
 	PaymentDeadline    pgtype.Timestamptz `json:"payment_deadline"`
+	SlotStart          pgtype.Time        `json:"slot_start"`
+	SlotEnd            pgtype.Time        `json:"slot_end"`
+	ScheduledFor       pgtype.Timestamptz `json:"scheduled_for"`
 }
 
 // ON CONFLICT DO NOTHING: if this branch already has an order with this
@@ -690,6 +760,9 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		arg.TermsAcceptedAt,
 		arg.Status,
 		arg.PaymentDeadline,
+		arg.SlotStart,
+		arg.SlotEnd,
+		arg.ScheduledFor,
 	)
 	var i Order
 	err := row.Scan(
@@ -728,6 +801,9 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (Order
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
@@ -816,7 +892,7 @@ func (q *Queries) InsertSubstitution(ctx context.Context, arg InsertSubstitution
 
 const listActiveOrders = `-- name: ListActiveOrders :many
 SELECT
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 FROM
     orders
 WHERE
@@ -873,6 +949,9 @@ func (q *Queries) ListActiveOrders(ctx context.Context, branchID uuid.UUID) ([]O
 			&i.ReadyAt,
 			&i.CollectBy,
 			&i.PaymentDeadline,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.ScheduledFor,
 		); err != nil {
 			return nil, err
 		}
@@ -992,7 +1071,7 @@ func (q *Queries) ListItemsByOrderIDs(ctx context.Context, orderIds []uuid.UUID)
 
 const listOrdersChangedSince = `-- name: ListOrdersChangedSince :many
 SELECT
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 FROM
     orders
 WHERE
@@ -1053,6 +1132,9 @@ func (q *Queries) ListOrdersChangedSince(ctx context.Context, arg ListOrdersChan
 			&i.ReadyAt,
 			&i.CollectBy,
 			&i.PaymentDeadline,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.ScheduledFor,
 		); err != nil {
 			return nil, err
 		}
@@ -1113,7 +1195,7 @@ func (q *Queries) ListSubstitutionsByOrderIDs(ctx context.Context, orderIds []uu
 
 const lockOrder = `-- name: LockOrder :one
 SELECT
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 FROM
     orders
 WHERE
@@ -1162,6 +1244,9 @@ func (q *Queries) LockOrder(ctx context.Context, id uuid.UUID) (Order, error) {
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
@@ -1250,7 +1335,7 @@ FROM (
 WHERE
     o.id = $1
 RETURNING
-    o.id, o.branch_id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.customer_name, o.customer_email, o.customer_phone, o.address_line_1, o.address_line_2, o.address_city, o.address_postcode, o.notes, o.rejection_reason, o.subtotal, o.delivery_fee, o.total, o.idempotency_key, o.request_hash, o.deleted, o.created_at, o.updated_at, o.accept_deadline, o.accepted_at, o.cancelled_at, o.customer_account_id, o.allow_substitutions, o.terms_version, o.terms_accepted_at, o.collection_code, o.collection_code_attempts, o.ready_at, o.collect_by, o.payment_deadline
+    o.id, o.branch_id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.customer_name, o.customer_email, o.customer_phone, o.address_line_1, o.address_line_2, o.address_city, o.address_postcode, o.notes, o.rejection_reason, o.subtotal, o.delivery_fee, o.total, o.idempotency_key, o.request_hash, o.deleted, o.created_at, o.updated_at, o.accept_deadline, o.accepted_at, o.cancelled_at, o.customer_account_id, o.allow_substitutions, o.terms_version, o.terms_accepted_at, o.collection_code, o.collection_code_attempts, o.ready_at, o.collect_by, o.payment_deadline, o.slot_start, o.slot_end, o.scheduled_for
 `
 
 // The subtotal is what every line costs now. Always touches the row, so the
@@ -1294,6 +1379,9 @@ func (q *Queries) RecalculateOrderTotals(ctx context.Context, id uuid.UUID) (Ord
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }
@@ -1311,7 +1399,7 @@ WHERE
     AND status = 'pending'
     AND deleted = FALSE
 RETURNING
-    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+    id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 `
 
 type RejectOrderParams struct {
@@ -1359,6 +1447,9 @@ func (q *Queries) RejectOrder(ctx context.Context, arg RejectOrderParams) (Order
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }

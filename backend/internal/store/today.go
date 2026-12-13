@@ -3,118 +3,62 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"ecommerce/backend/internal/db"
 )
 
-// CollectionDay is when today's collection orders close: the shop's last
-// closing time today minus its "last orders" lead time.
-type CollectionDay struct {
-	Date        string    // YYYY-MM-DD, branch time
-	ClosesAt    time.Time // the day's last closing time
-	LastOrderAt time.Time
-	Accepting   bool // now is before LastOrderAt
-}
-
-// collectionDay works out today's collection window from the weekly hours
-// and any date override. nil = the shop is closed today. An override for the
-// date replaces the weekly hours entirely, as in isOpenOn.
-func collectionDay(now time.Time, loc *time.Location, hours []db.BranchOpeningHour, exceptions []db.BranchHoursException, lastOrderMinutes int32) *CollectionDay {
-	local := now.In(loc)
-	y, m, d := local.Date()
-
+// CollectByFor works out collect_by for a collection order made ready at
+// readyAt: the shop's closing time today and the order's slot come from the
+// database, the rule itself is CollectBy.
+func CollectByFor(ctx context.Context, q *db.Queries, order db.Order, readyAt time.Time, window time.Duration) (time.Time, error) {
 	var closesAt time.Time
-	found := false
-	setClose := func(microseconds int64) {
-		t := time.Date(y, m, d, 0, 0, 0, 0, loc).Add(time.Duration(microseconds) * time.Microsecond)
-		if !found || t.After(closesAt) {
-			closesAt, found = t, true
+	loc := time.UTC
+	info, err := q.GetBranchInfo(ctx, order.BranchID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows): // no store details: no closing time
+	case err != nil:
+		return time.Time{}, err
+	default:
+		loc = branchLocation(info.Timezone)
+		hours, err := q.ListBranchOpeningHours(ctx, order.BranchID)
+		if err != nil {
+			return time.Time{}, err
 		}
-	}
-
-	var todays []db.BranchHoursException
-	for _, e := range exceptions {
-		ey, em, ed := e.Date.Time.Date() // DATE arrives as midnight UTC; read it as-is
-		if ey == y && em == m && ed == d {
-			todays = append(todays, e)
+		today := truncateToDate(readyAt.In(loc))
+		exceptions, err := q.ListBranchHoursExceptions(ctx, db.ListBranchHoursExceptionsParams{
+			BranchID: order.BranchID, FromDate: toPgDate(today), ToDate: toPgDate(today),
+		})
+		if err != nil {
+			return time.Time{}, err
 		}
-	}
-	if len(todays) > 0 {
-		for _, e := range todays {
-			if e.Closed {
-				return nil
-			}
-			if e.CloseTime.Valid {
-				setClose(e.CloseTime.Microseconds)
-			}
-		}
-	} else {
-		weekday := int16(local.Weekday())
-		if weekday == 0 {
-			weekday = 7
-		}
-		for _, h := range hours {
-			if h.DayOfWeek == weekday {
-				setClose(h.CloseTime.Microseconds)
+		y, m, d := today.Date()
+		for _, iv := range dayIntervals(today, hours, exceptions) {
+			if c := time.Date(y, m, d, 0, int(iv[1]), 0, 0, loc); c.After(closesAt) {
+				closesAt = c
 			}
 		}
 	}
-	if !found {
-		return nil
-	}
-
-	lastOrder := closesAt.Add(-time.Duration(lastOrderMinutes) * time.Minute)
-	return &CollectionDay{
-		Date:        local.Format(time.DateOnly),
-		ClosesAt:    closesAt,
-		LastOrderAt: lastOrder,
-		Accepting:   now.Before(lastOrder),
-	}
-}
-
-// CollectionToday loads the branch's hours and works out today's collection
-// window. nil = closed today (or no store details yet).
-func (s *Service) CollectionToday(ctx context.Context, branchID uuid.UUID) (*CollectionDay, error) {
-	return CollectionTodayFor(ctx, s.queries, branchID, s.now())
-}
-
-// CollectionTodayFor is CollectionToday for callers with their own queries
-// (e.g. inside a transaction) and clock.
-func CollectionTodayFor(ctx context.Context, q *db.Queries, branchID uuid.UUID, now time.Time) (*CollectionDay, error) {
-	info, err := q.GetBranchInfo(ctx, branchID)
-	if err != nil {
-		return nil, err
-	}
-	loc, err := time.LoadLocation(info.Timezone)
-	if err != nil {
-		loc = time.UTC
-	}
-	hours, err := q.ListBranchOpeningHours(ctx, branchID)
-	if err != nil {
-		return nil, err
-	}
-	today := toPgDate(now.In(loc))
-	exceptions, err := q.ListBranchHoursExceptions(ctx, db.ListBranchHoursExceptionsParams{
-		BranchID: branchID, FromDate: today, ToDate: today,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return collectionDay(now, loc, hours, exceptions, info.LastOrderMinutes), nil
+	return CollectBy(readyAt, window, closesAt, SlotEndAt(order.FulfilmentDate, order.SlotEnd, loc)), nil
 }
 
 // CollectBy is when a collection order that's ready now must be picked up:
-// window after it's ready, but no later than closing time - unless it was
-// only made ready after closing, when the full window applies.
-func CollectBy(readyAt time.Time, window time.Duration, day *CollectionDay) time.Time {
+// window after it's ready, but no later than closing time (zero = unknown) -
+// unless it was only made ready after closing, when the full window applies.
+// Never before its slot ends (zero = no slot), so an order made ready early
+// isn't a no-show while its slot is still running.
+func CollectBy(readyAt time.Time, window time.Duration, closesAt, slotEnd time.Time) time.Time {
 	by := readyAt.Add(window)
-	if day != nil && day.ClosesAt.After(readyAt) && day.ClosesAt.Before(by) {
-		return day.ClosesAt
+	if closesAt.After(readyAt) && closesAt.Before(by) {
+		by = closesAt
+	}
+	if slotEnd.After(by) {
+		by = slotEnd
 	}
 	return by
 }

@@ -1,12 +1,11 @@
-import { Clock, MapPin, Store, Truck } from "lucide-react"
+import { Clock, MapPin, Truck } from "lucide-react"
 
-import { formatTime } from "@/lib/format"
-import { deliveryTerms, nextOpeningLabel } from "@/lib/fulfilment"
+import { deliveryTerms, nextSlotLabel } from "@/lib/fulfilment"
 import { cn } from "@/lib/utils"
 import type { BranchInfo } from "@/types/branch"
 
-// The few facts a shopper needs before filling a basket: can I collect
-// today, what does delivery cost, where is the shop. Used on the home page,
+// The few facts a shopper needs before filling a basket: when's the next
+// slot, what does delivery cost, where is the shop. Used on the home page,
 // the product page and the about page.
 function StoreFacts({
   branch,
@@ -18,21 +17,14 @@ function StoreFacts({
   className?: string
 }) {
   const { collection, delivery } = branch.fulfilment
-  const today = branch.collection_today
-  const facts: { icon: typeof Store; text: string }[] = []
+  const nextSlot = nextSlotLabel(branch)
+  const facts: { icon: typeof Truck; text: string }[] = []
 
-  if (collection.enabled) {
-    facts.push(
-      today?.accepting
-        ? {
-            icon: Store,
-            text: `Collect today · order by ${formatTime(today.last_order_at)}`,
-          }
-        : {
-            icon: Clock,
-            text: `Closed for orders today${nextOpeningLabel(branch) ? ` · ${nextOpeningLabel(branch)}` : ""}`,
-          }
-    )
+  if (collection.enabled || delivery.enabled) {
+    facts.push({
+      icon: Clock,
+      text: nextSlot ?? "No times free right now",
+    })
   }
   if (delivery.enabled) {
     facts.push({ icon: Truck, text: `Delivery ${deliveryTerms(branch)}` })

@@ -9,6 +9,7 @@ import (
 
 	"ecommerce/backend/internal/customer"
 	"ecommerce/backend/internal/db"
+	"ecommerce/backend/internal/store"
 )
 
 // Storefront customer accounts (/v1/store/auth, /v1/store/me). The Next
@@ -193,7 +194,7 @@ func (s *Server) handleCustomerOrders(w http.ResponseWriter, r *http.Request) {
 	for _, o := range res.Orders {
 		data = append(data, customerOrderSummaryResponse{
 			ID: o.ID.String(), Reference: o.Reference, Status: o.Status, BranchName: o.BranchName,
-			Fulfilment:  orderFulfilmentResponse{Type: o.FulfilmentType, Date: o.FulfilmentDate.Time.Format(time.DateOnly)},
+			Fulfilment:  toOrderFulfilment(o.FulfilmentType, o.FulfilmentDate.Time.Format(time.DateOnly), store.SlotOf(o.SlotStart, o.SlotEnd)),
 			ItemCount:   o.ItemCount,
 			Total:       o.Total,
 			CreatedAt:   o.CreatedAt.Time,

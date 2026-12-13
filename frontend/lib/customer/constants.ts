@@ -8,7 +8,7 @@ export const CUSTOMER_LOGIN_PATH = "/account/login"
 
 // Version of the terms shown at /terms. Bump it whenever the terms change;
 // every order records the version the customer accepted.
-export const TERMS_VERSION = "2026-10-31"
+export const TERMS_VERSION = "2026-12-13"
 
 // After signing in, only ever go back to a page on this site.
 export function safeCustomerRedirect(next: string | null | undefined) {

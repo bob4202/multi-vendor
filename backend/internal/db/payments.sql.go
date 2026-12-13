@@ -1441,7 +1441,7 @@ const markOrderPaid = `-- name: MarkOrderPaid :one
 
 UPDATE orders
 SET status = 'pending',
-    accept_deadline = now() + make_interval(mins => $1::int)
+    accept_deadline = coalesce(scheduled_for, now() + make_interval(mins => $1::int))
 WHERE id = $2
   AND status = 'awaiting_payment'
   AND deleted = false
@@ -1463,7 +1463,8 @@ type MarkOrderPaidRow struct {
 // Orders (payment side) -------------------------------------------------------------
 // InsertOrder (order.sql) sets status 'awaiting_payment' and payment_deadline.
 // Webhook 'authorised', same transaction as MarkPaymentAuthorised: the shop
-// sees the order now, and its accept countdown starts now. No row = the
+// sees the order now. A "now" order's accept countdown starts now; a
+// scheduled one must be accepted before its slot starts. No row = the
 // order was already dropped (paid too late): queue a void.
 func (q *Queries) MarkOrderPaid(ctx context.Context, arg MarkOrderPaidParams) (MarkOrderPaidRow, error) {
 	row := q.db.QueryRow(ctx, markOrderPaid, arg.AcceptMinutes, arg.ID)

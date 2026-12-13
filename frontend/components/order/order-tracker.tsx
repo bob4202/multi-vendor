@@ -26,7 +26,7 @@ import { useLive } from "@/components/order/use-live"
 import { useCart } from "@/components/cart/cart-provider"
 import { Button } from "@/components/ui/button"
 import { takePayingOrder } from "@/lib/cart"
-import { formatDateLabel, formatPrice, formatTime } from "@/lib/format"
+import { formatPrice, formatSlot, formatTime } from "@/lib/format"
 import { isFinished, timedOut, unpaid } from "@/lib/order-status"
 import { cn } from "@/lib/utils"
 import type { Order } from "@/types/order"
@@ -76,7 +76,7 @@ function OrderTracker({
       const latest = await getOrderStatus(order.id).catch(() => null)
       if (latest) setOrder(latest)
     },
-    pollMs: order.status === "pending" ? 4000 : 15000,
+    pollMs: order.status === "pending" && !order.scheduled ? 4000 : 15000,
     active: !finished,
   })
 
@@ -117,7 +117,7 @@ function OrderTracker({
               {isDelivery ? "Delivery" : "Collection"}
             </dt>
             <dd className="font-medium">
-              {formatDateLabel(order.fulfilment.date)}
+              {formatSlot(order.fulfilment.date, order.fulfilment.slot)}
               {!isDelivery && order.branch_name && ` · ${order.branch_name}`}
             </dd>
           </div>
@@ -197,7 +197,7 @@ const TONE = {
 // The big icon + headline at the top: what's happening right now, in words.
 function heroFor(order: Order, paymentReturn: boolean): Hero {
   const isDelivery = order.fulfilment.type === "delivery"
-  const when = formatDateLabel(order.fulfilment.date)
+  const when = formatSlot(order.fulfilment.date, order.fulfilment.slot)
   const collectBy = order.collect_by ? formatTime(order.collect_by) : null
 
   if (order.status === "awaiting_payment") {
@@ -257,11 +257,13 @@ function heroFor(order: Order, paymentReturn: boolean): Hero {
     return {
       icon: Hourglass,
       tone: TONE.waiting,
-      pulse: true,
+      pulse: !order.scheduled,
       // No ticking clock here: a countdown reads as "something might go
       // wrong". The shop sees the deadline; the customer gets reassurance.
       title: "Order sent to the shop",
-      body: "Shops usually confirm within a couple of minutes. This page updates by itself, and if the shop can't take it, you won't be charged.",
+      body: order.scheduled
+        ? `Booked for ${when}. The shop will confirm it when they open. If they can't take it, you won't be charged.`
+        : "Shops usually confirm within a couple of minutes. This page updates by itself, and if the shop can't take it, you won't be charged.",
     }
   }
   if (timedOut(order)) {
@@ -336,7 +338,7 @@ function heroFor(order: Order, paymentReturn: boolean): Hero {
     title: order.status === "picking" ? "Being prepared" : "Order confirmed!",
     body: isDelivery
       ? `The shop is preparing your order for delivery on ${when}.`
-      : "The shop is preparing your order. We'll let you know as soon as it's ready to collect.",
+      : `The shop is preparing your order for collection on ${when}. We'll let you know as soon as it's ready.`,
   }
 }
 

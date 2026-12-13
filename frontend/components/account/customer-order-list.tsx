@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react"
 
 import { Price } from "@/components/common/price"
 import { OrderStatusBadge } from "@/components/order/order-status-badge"
-import { formatDateTime } from "@/lib/format"
+import { formatSlot } from "@/lib/format"
 import type { CustomerOrderSummary } from "@/types/order"
 
 // "My orders": one tappable row per order, newest first. Orders waiting on
@@ -25,8 +25,10 @@ function CustomerOrderList({ orders }: { orders: CustomerOrderSummary[] }) {
                 />
               </div>
               <span className="text-xs text-muted-foreground">
-                {formatDateTime(o.created_at)} · {o.branch_name} ·{" "}
-                {o.item_count} item{o.item_count === 1 ? "" : "s"}
+                {o.fulfilment.type === "delivery" ? "Delivery" : "Collection"}:{" "}
+                {formatSlot(o.fulfilment.date, o.fulfilment.slot)} ·{" "}
+                {o.branch_name} · {o.item_count} item
+                {o.item_count === 1 ? "" : "s"}
               </span>
               {o.needs_action && (
                 <span className="text-xs font-medium text-warning">

@@ -105,7 +105,8 @@ func TestNormalizeEmail(t *testing.T) {
 
 func TestValidateStoreInfoReportsClientIndexes(t *testing.T) {
 	in := normalizeStoreInfo(StoreInfo{
-		Phone: "020 7946 0101",
+		Phone:      "020 7946 0101",
+		Fulfilment: Fulfilment{Slots: Slots{CutoffMinutes: 60, MaxOrders: 10}},
 		OpeningHours: []OpeningHour{
 			{Day: 2, Open: "09:00", Close: "17:00"},
 			{Day: 1, Open: "09:00", Close: "12:00"},
@@ -120,6 +121,7 @@ func TestValidateStoreInfoReportsClientIndexes(t *testing.T) {
 
 func TestValidateStoreInfoDelivery(t *testing.T) {
 	in := StoreInfo{Phone: "1"}
+	in.Fulfilment.Slots = Slots{CutoffMinutes: 60, MaxOrders: 10}
 	in.Fulfilment.Delivery = Delivery{Enabled: true, Fee: -1, PostcodePrefixes: []string{" ls1 ", "LS1", "bad code"}}
 	in = normalizeStoreInfo(in)
 	if got := in.Fulfilment.Delivery.PostcodePrefixes; !slices.Equal(got, []string{"BADCODE", "LS1"}) {
@@ -132,6 +134,30 @@ func TestValidateStoreInfoDelivery(t *testing.T) {
 	want := []string{"fulfilment.delivery.fee", "fulfilment.delivery.postcode_prefixes"}
 	if !slices.Equal(fields, want) {
 		t.Errorf("fields = %v, want %v", fields, want)
+	}
+}
+
+func TestValidateStoreInfoSlots(t *testing.T) {
+	cases := []struct {
+		slots Slots
+		want  []string
+	}{
+		{Slots{CutoffMinutes: 0, MaxOrders: 1}, []string{}},
+		{Slots{CutoffMinutes: 480, MaxOrders: MaxSlotOrders}, []string{}},
+		{Slots{CutoffMinutes: -1, MaxOrders: 10}, []string{"fulfilment.slots.cutoff_minutes"}},
+		{Slots{CutoffMinutes: 481, MaxOrders: 0}, []string{"fulfilment.slots.cutoff_minutes", "fulfilment.slots.max_orders"}},
+		{Slots{CutoffMinutes: 60, MaxOrders: MaxSlotOrders + 1}, []string{"fulfilment.slots.max_orders"}},
+	}
+	for _, c := range cases {
+		in := StoreInfo{Phone: "1"}
+		in.Fulfilment.Slots = c.slots
+		fields := []string{}
+		for _, is := range validateStoreInfo(normalizeStoreInfo(in)) {
+			fields = append(fields, is.Field)
+		}
+		if !slices.Equal(fields, c.want) {
+			t.Errorf("%+v: fields = %v, want %v", c.slots, fields, c.want)
+		}
 	}
 }
 

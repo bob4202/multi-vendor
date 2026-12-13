@@ -223,11 +223,10 @@ func (s *Service) ChangeOrderStatus(ctx context.Context, in ChangeStatusInput) (
 			return db.Order{}, ErrAwaitingCustomer
 		}
 		if isCollection {
-			day, err := store.CollectionTodayFor(ctx, q, in.BranchID, s.now())
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return db.Order{}, fmt.Errorf("load today's hours: %w", err)
+			by, err := store.CollectByFor(ctx, q, current, s.now(), s.collectionWindow)
+			if err != nil {
+				return db.Order{}, fmt.Errorf("work out collect by: %w", err)
 			}
-			by := store.CollectBy(s.now(), s.collectionWindow, day)
 			params.CollectBy = pgtype.Timestamptz{Time: by, Valid: true}
 		}
 	}

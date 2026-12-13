@@ -30,8 +30,7 @@ type branchInfoResponse struct {
 	} `json:"address"`
 	Fulfilment struct {
 		Collection struct {
-			Enabled          bool  `json:"enabled"`
-			LastOrderMinutes int32 `json:"last_order_minutes"`
+			Enabled bool `json:"enabled"`
 		} `json:"collection"`
 		Delivery struct {
 			Enabled          bool     `json:"enabled"`
@@ -43,9 +42,8 @@ type branchInfoResponse struct {
 	} `json:"fulfilment"`
 	OpeningHours []openingHourResponse `json:"opening_hours"`
 	Closures     []closureResponse     `json:"closures"`
-	// Today's collection window; null = no collection today (closed, or
-	// collection is off).
-	CollectionToday *collectionTodayResponse `json:"collection_today"`
+	// Bookable one-hour slots, today through today + 5, in time order.
+	Slots []slotResponse `json:"slots"`
 	// Card is the only way to pay: enabled = false means checkout is closed
 	// (the vendor has no active payment account).
 	Payments struct {
@@ -53,11 +51,11 @@ type branchInfoResponse struct {
 	} `json:"payments"`
 }
 
-type collectionTodayResponse struct {
-	Date        string    `json:"date"`
-	LastOrderAt time.Time `json:"last_order_at"`
-	ClosesAt    time.Time `json:"closes_at"`
-	Accepting   bool      `json:"accepting"` // false once last orders have passed
+type slotResponse struct {
+	Date      string `json:"date"`
+	Start     string `json:"start"`
+	End       string `json:"end"`
+	Available bool   `json:"available"` // false = full
 }
 
 type openingHourResponse struct {
@@ -125,7 +123,6 @@ func (s *Server) handleStorefrontGetBranch(w http.ResponseWriter, r *http.Reques
 	resp.Address.City = info.City
 	resp.Address.Postcode = info.PostalCode
 	resp.Fulfilment.Collection.Enabled = info.Collection
-	resp.Fulfilment.Collection.LastOrderMinutes = info.LastOrderMinutes
 	resp.Fulfilment.Delivery.Enabled = info.Delivery
 	resp.Fulfilment.Delivery.Fee = info.DeliveryFee
 	resp.Fulfilment.Delivery.FreeOver = info.DeliveryFreeOver
@@ -148,17 +145,16 @@ func (s *Server) handleStorefrontGetBranch(w http.ResponseWriter, r *http.Reques
 		resp.Closures = append(resp.Closures, c)
 	}
 
-	if info.Collection {
-		day, err := s.orders.CollectionToday(ctx, branch.ID)
-		if err != nil {
-			s.internalError(w, r, err)
-			return
-		}
-		if day != nil {
-			resp.CollectionToday = &collectionTodayResponse{
-				Date: day.Date, LastOrderAt: day.LastOrderAt, ClosesAt: day.ClosesAt, Accepting: day.Accepting,
-			}
-		}
+	slots, err := s.orders.Slots(ctx, info, hours, exceptions)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	resp.Slots = make([]slotResponse, 0, len(slots))
+	for _, sl := range slots {
+		resp.Slots = append(resp.Slots, slotResponse{
+			Date: sl.Date, Start: sl.Start.Format("15:04"), End: sl.End.Format("15:04"), Available: sl.Available,
+		})
 	}
 
 	if resp.Payments.Enabled, err = s.payments.CheckoutEnabled(ctx, branch.ID); err != nil {

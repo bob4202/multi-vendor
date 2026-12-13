@@ -14,7 +14,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
     title: "Placing an order",
     body: [
       "When you place an order, the shop has a few minutes to accept it. If it doesn't, the order is cancelled automatically and you aren't charged.",
-      "Collection orders are for the same day only, until the shop's last-orders time shown at checkout.",
+      "Collection and delivery orders are for a one-hour time slot you choose at checkout, up to 5 days ahead.",
     ],
   },
   {
