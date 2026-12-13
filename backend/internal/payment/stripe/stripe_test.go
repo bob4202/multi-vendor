@@ -43,6 +43,26 @@ func TestNewRefusesEmptyKey(t *testing.T) {
 	}
 }
 
+// TestSessionParamsCardOnly guards the card-only rule (payments-guide):
+// whatever a shop turns on in its Stripe dashboard, Checkout offers card
+// only. Apple Pay and Google Pay still show, because Stripe treats them as cards.
+func TestSessionParamsCardOnly(t *testing.T) {
+	p := sessionParams(payment.SessionInput{
+		PaymentID: uuid.New(),
+		Amount:    1000,
+		Currency:  "gbp",
+		ExpiresAt: time.Now().Add(time.Hour),
+	})
+
+	var got []string
+	for _, m := range p.AllowedPaymentMethodTypes {
+		got = append(got, *m)
+	}
+	if len(got) != 1 || got[0] != "card" {
+		t.Errorf("AllowedPaymentMethodTypes = %q, want [card]", got)
+	}
+}
+
 func TestCreateSession(t *testing.T) {
 	p := testProvider(t)
 

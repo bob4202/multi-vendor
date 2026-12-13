@@ -214,7 +214,7 @@ Order summary and detail gain `awaiting_customer`, `collect_by`; detail also `al
 
 ## Card payments
 
-Card is the only way to pay. Each vendor brings their own Stripe (later Dojo) keys; the total is held at checkout, captured at `ready` and released if the order is cancelled before then. A `ready` order can't be cancelled, so the money is kept; the store can choose to refund part of it. Full plan, data model and checklist: [`backend/docs/payments-guide.md`](payments-guide.md). Built so far: taking a hold, releasing it when an order is rejected, cancelled or not accepted in time, and capturing the total (after substitutions) at `ready`. Store-issued refunds can be requested through the vendor API; the Refund button and Stripe are next.
+Card is the only way to pay: Checkout offers card only, whatever the shop turns on in Stripe, with Apple Pay and Google Pay counted as cards. Each vendor brings their own Stripe (later Dojo) keys; the total is held at checkout, captured at `ready` and released if the order is cancelled before then. A `ready` order can't be cancelled, so the money is kept; the store can choose to refund part of it. Full plan, data model and checklist: [`backend/docs/payments-guide.md`](payments-guide.md). Built so far: taking a hold, releasing it when an order is rejected, cancelled or not accepted in time, and capturing the total (after substitutions) at `ready`. Store-issued refunds can be requested through the vendor API; the Refund button and Stripe are next.
 
 **Storefront API** (storefront key)
 
