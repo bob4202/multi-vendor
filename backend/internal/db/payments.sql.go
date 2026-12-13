@@ -74,6 +74,61 @@ func (q *Queries) CancelQueuedPaymentJobs(ctx context.Context, arg CancelQueuedP
 	return result.RowsAffected(), nil
 }
 
+const claimDuePaymentAlerts = `-- name: ClaimDuePaymentAlerts :many
+SELECT al.id, al.kind, al.vendor_id, al.detail, al.attempts,
+    v.name AS vendor_name, b.name AS branch_name, o.reference AS order_reference
+FROM payment_alerts al
+JOIN vendors v ON v.id = al.vendor_id
+LEFT JOIN branches b ON b.id = al.branch_id
+LEFT JOIN orders o ON o.id = al.order_id
+WHERE al.sent_at IS NULL
+  AND al.next_attempt_at <= now()
+ORDER BY al.id
+LIMIT 20
+FOR UPDATE OF al SKIP LOCKED
+`
+
+type ClaimDuePaymentAlertsRow struct {
+	ID             int64     `json:"id"`
+	Kind           string    `json:"kind"`
+	VendorID       uuid.UUID `json:"vendor_id"`
+	Detail         []byte    `json:"detail"`
+	Attempts       int32     `json:"attempts"`
+	VendorName     string    `json:"vendor_name"`
+	BranchName     *string   `json:"branch_name"`
+	OrderReference *string   `json:"order_reference"`
+}
+
+// Locked until the claiming transaction ends; other instances skip them.
+func (q *Queries) ClaimDuePaymentAlerts(ctx context.Context) ([]ClaimDuePaymentAlertsRow, error) {
+	rows, err := q.db.Query(ctx, claimDuePaymentAlerts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClaimDuePaymentAlertsRow
+	for rows.Next() {
+		var i ClaimDuePaymentAlertsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.VendorID,
+			&i.Detail,
+			&i.Attempts,
+			&i.VendorName,
+			&i.BranchName,
+			&i.OrderReference,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimDuePaymentJobs = `-- name: ClaimDuePaymentJobs :many
 UPDATE payment_jobs j
 SET attempts = j.attempts + 1,
@@ -615,6 +670,25 @@ func (q *Queries) GetVendorPaymentAccountCredentials(ctx context.Context, id uui
 	return i, err
 }
 
+const insertAccountInvalidAlert = `-- name: InsertAccountInvalidAlert :exec
+INSERT INTO payment_alerts (kind, vendor_id, account_id, detail)
+SELECT 'account_invalid', a.vendor_id, a.id, jsonb_build_object('message', $1::text)
+FROM vendor_payment_accounts a
+WHERE a.id = $2
+`
+
+type InsertAccountInvalidAlertParams struct {
+	Message   string    `json:"message"`
+	AccountID uuid.UUID `json:"account_id"`
+}
+
+// Only call it when MarkVendorPaymentAccountInvalid changed the row, so an
+// account already invalid doesn't alert again.
+func (q *Queries) InsertAccountInvalidAlert(ctx context.Context, arg InsertAccountInvalidAlertParams) error {
+	_, err := q.db.Exec(ctx, insertAccountInvalidAlert, arg.Message, arg.AccountID)
+	return err
+}
+
 const insertPaymentEvent = `-- name: InsertPaymentEvent :execrows
 
 INSERT INTO payment_events (provider, event_id, payment_id, kind, payload)
@@ -643,6 +717,39 @@ func (q *Queries) InsertPaymentEvent(ctx context.Context, arg InsertPaymentEvent
 		arg.Kind,
 		arg.Payload,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertPaymentJobAlert = `-- name: InsertPaymentJobAlert :execrows
+
+INSERT INTO payment_alerts (kind, vendor_id, branch_id, order_id, payment_id, account_id, payment_job_id, detail)
+SELECT $1, a.vendor_id, p.branch_id, p.order_id, p.id, a.id, j.id,
+    jsonb_build_object('message', $2::text, 'amount', j.amount, 'job_kind', j.kind)
+FROM payment_jobs j
+JOIN payments p ON p.id = j.payment_id
+JOIN vendor_payment_accounts a ON a.id = p.payment_account_id
+WHERE j.id = $3
+  AND j.status = 'failed'
+ON CONFLICT (payment_job_id) DO NOTHING
+`
+
+type InsertPaymentJobAlertParams struct {
+	Kind    string    `json:"kind"`
+	Message string    `json:"message"`
+	JobID   uuid.UUID `json:"job_id"`
+}
+
+// Payment alerts (MV-5) -------------------------------------------------------------
+// Emails to platform admins and the vendor's owners. Inserted in the same
+// transaction as the change they announce; call NotifyOutbox in that
+// transaction too, so the notification worker wakes on commit.
+// capture_failed or job_failed, for a job just marked failed. 0 rows = the
+// job isn't failed (another worker finished it) or already has its alert.
+func (q *Queries) InsertPaymentJobAlert(ctx context.Context, arg InsertPaymentJobAlertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPaymentJobAlert, arg.Kind, arg.Message, arg.JobID)
 	if err != nil {
 		return 0, err
 	}
@@ -953,6 +1060,34 @@ func (q *Queries) ListLatestPaymentsByOrderIDs(ctx context.Context, orderIds []u
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPaymentAlertRecipients = `-- name: ListPaymentAlertRecipients :many
+SELECT email FROM platform_admins WHERE is_active
+UNION
+SELECT email FROM vendor_users
+WHERE vendor_id = $1 AND role = 'owner' AND is_active
+`
+
+// Every active platform admin and the vendor's active owners.
+func (q *Queries) ListPaymentAlertRecipients(ctx context.Context, vendorID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listPaymentAlertRecipients, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		items = append(items, email)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1476,6 +1611,39 @@ func (q *Queries) MarkOrderPaid(ctx context.Context, arg MarkOrderPaidParams) (M
 		&i.AcceptDeadline,
 	)
 	return i, err
+}
+
+const markPaymentAlertRetry = `-- name: MarkPaymentAlertRetry :exec
+UPDATE payment_alerts
+SET attempts = attempts + 1, last_error = $1, next_attempt_at = $2
+WHERE id = $3
+`
+
+type MarkPaymentAlertRetryParams struct {
+	LastError     *string            `json:"last_error"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	ID            int64              `json:"id"`
+}
+
+func (q *Queries) MarkPaymentAlertRetry(ctx context.Context, arg MarkPaymentAlertRetryParams) error {
+	_, err := q.db.Exec(ctx, markPaymentAlertRetry, arg.LastError, arg.NextAttemptAt, arg.ID)
+	return err
+}
+
+const markPaymentAlertSent = `-- name: MarkPaymentAlertSent :exec
+UPDATE payment_alerts
+SET sent_at = now(), attempts = attempts + 1, last_error = $1
+WHERE id = $2
+`
+
+type MarkPaymentAlertSentParams struct {
+	LastError *string `json:"last_error"`
+	ID        int64   `json:"id"`
+}
+
+func (q *Queries) MarkPaymentAlertSent(ctx context.Context, arg MarkPaymentAlertSentParams) error {
+	_, err := q.db.Exec(ctx, markPaymentAlertSent, arg.LastError, arg.ID)
+	return err
 }
 
 const markPaymentAuthorised = `-- name: MarkPaymentAuthorised :one

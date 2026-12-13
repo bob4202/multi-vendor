@@ -1,8 +1,10 @@
-// Package notify sends customers their order updates by email and Web Push.
-// Work comes from notification_outbox: rows are written in the same
-// transaction as the change they announce (status changes by a trigger,
-// substitutions by the order service), so nothing is lost, and rows are
-// claimed with SKIP LOCKED, so several API instances never send one twice.
+// Package notify sends customers their order updates by email and Web Push,
+// and platform admins and shop owners their payment alerts (alerts.go).
+// Work comes from notification_outbox and payment_alerts: rows are written
+// in the same transaction as the change they announce (status changes by a
+// trigger, substitutions by the order service, alerts by the payment
+// service), so nothing is lost, and rows are claimed with SKIP LOCKED, so
+// several API instances never send one twice.
 package notify
 
 import (
@@ -42,26 +44,32 @@ func NewWorker(pool *pgxpool.Pool, sender mail.Sender, pusher *push.Sender, wake
 	return &Worker{pool: pool, queries: db.New(pool), mail: sender, push: pusher, wake: wake, logger: logger}
 }
 
-// Run sends due notifications until ctx ends: straight away when woken,
-// and on a slow poll for retries.
+// Run sends due notifications and payment alerts until ctx ends: straight
+// away when woken, and on a slow poll for retries.
 func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	for {
-		for {
-			n, err := w.sendBatch(ctx)
-			if err != nil && ctx.Err() == nil {
-				w.logger.Error("send notifications failed", "error", err)
-			}
-			if n == 0 || err != nil {
-				break
-			}
-		}
+		w.drain(ctx, "send notifications failed", w.sendBatch)
+		w.drain(ctx, "send payment alerts failed", w.sendAlerts)
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		case <-w.wake:
+		}
+	}
+}
+
+// drain runs batch until nothing is due or it fails.
+func (w *Worker) drain(ctx context.Context, failMsg string, batch func(context.Context) (int, error)) {
+	for {
+		n, err := batch(ctx)
+		if err != nil && ctx.Err() == nil {
+			w.logger.Error(failMsg, "error", err)
+		}
+		if n == 0 || err != nil {
+			return
 		}
 	}
 }
