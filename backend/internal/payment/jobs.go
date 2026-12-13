@@ -60,22 +60,29 @@ func (s *Service) claimJobs(ctx context.Context) error {
 
 	for _, job := range jobs {
 		s.logger.Info("claimed payment job", "id", job.ID, "kind", job.Kind, "payment_id", job.PaymentID)
+		var err error
 		switch job.Kind {
 		case "capture":
-			if captureErr := s.captureJob(ctx, job); captureErr != nil {
-				s.failOrRetry(ctx, job, captureErr)
-			}
+			err = s.captureJob(ctx, job)
 		case "void":
-			if voidErr := s.voidJob(ctx, job); voidErr != nil {
-				s.failOrRetry(ctx, job, voidErr)
-			}
+			err = s.voidJob(ctx, job)
 		case "refund":
-			if refundErr := s.refundJob(ctx, job); refundErr != nil {
-				s.failOrRetry(ctx, job, refundErr)
-			}
+			err = s.refundJob(ctx, job)
 		default:
 			s.logger.Info("not supported at the moment", "kind", job.Kind)
+			continue // nothing ran, so it's neither done nor failed
 		}
+
+		if err != nil {
+			s.failOrRetry(ctx, job, err)
+			continue
+		}
+		// Void jobs have no amount; capture and refund always do (their jobs check it).
+		amount := "-"
+		if job.Amount != nil {
+			amount = FormatPence(*job.Amount)
+		}
+		s.logger.Info("payment job done", "id", job.ID, "kind", job.Kind, "payment_id", job.PaymentID, "amount", amount)
 	}
 	return nil
 
