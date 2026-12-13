@@ -454,7 +454,7 @@ Use **Stripe Checkout** (hosted page) with a manually captured PaymentIntent, vi
 
 | Our method      | Stripe call                                              | Key settings                                                                                                                                                                                                                                                                           |
 | --------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CreateSession` | Create Checkout Session                                  | `mode=payment`, one line item "Order TH-10234" for the total, `payment_intent_data.capture_method=manual`, `metadata.payment_id` on the session **and** `payment_intent_data.metadata`, `customer_email`, `expires_at` = the later of `payment_deadline` and now + 31 min (Stripe refuses under 30 min; a payment after our deadline is voided by the webhook), idempotency key = `payments.id` |
+| `CreateSession` | Create Checkout Session                                  | `mode=payment`, one line item "Order TH-10234" for the total, `payment_intent_data.capture_method=manual`, `metadata.payment_id` on the session **and** `payment_intent_data.metadata`, `allowed_payment_method_types=[card]` (card only, whatever the shop turns on; Apple Pay and Google Pay count as card), `customer_email`, `expires_at` = the later of `payment_deadline` and now + 31 min (Stripe refuses under 30 min; a payment after our deadline is voided by the webhook), idempotency key = `payments.id` |
 | `Capture`       | Capture PaymentIntent                                    | `amount_to_capture` = order total after substitutions; the rest is released automatically. Idempotency key = `payment_jobs.id`                                                                                                                                                         |
 | `Void`          | Cancel PaymentIntent                                     | Only while uncaptured. Already cancelled counts as done. Idempotency key = `payment_jobs.id`                                                                                                                                                                                            |
 | `Refund`        | Create Refund                                            | `payment_intent`, `amount`, idempotency key = `payment_jobs.id`                                                                                                                                                                                                                        |
@@ -618,7 +618,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 
 - [ ] Dojo adapter and `Connector` (see "Adding Dojo")
 - [ ] "Connect with Stripe" sign-in instead of pasting a key, if pasting keys proves hard for vendors
-- [ ] Apple Pay / Google Pay (both come with Stripe Checkout once the vendor enables them in their dashboard)
+- [x] Apple Pay / Google Pay: Stripe treats them as cards, so they pass the card-only filter and show once the vendor turns them on in their Stripe dashboard (MV-14)
 
 ## Open questions
 

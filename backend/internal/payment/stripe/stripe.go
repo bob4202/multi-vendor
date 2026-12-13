@@ -52,6 +52,25 @@ func isLiveKey(key string) bool {
 func (s *Stripe) Name() string { return "stripe" }
 
 func (s *Stripe) CreateSession(ctx context.Context, in payment.SessionInput) (payment.Session, error) {
+	param := sessionParams(in)
+
+	param.SetIdempotencyKey(in.PaymentID.String())
+	param.AddMetadata("payment_id", in.PaymentID.String())
+
+	result, err := s.client.V1CheckoutSessions.Create(ctx, param)
+	if err != nil {
+		return payment.Session{}, stripeError(opCreateSession, err)
+	}
+
+	return payment.Session{
+		ProviderRef: result.ID,
+		RedirectURL: result.URL,
+	}, nil
+}
+
+// sessionParams builds the Checkout Session request. Kept apart from
+// CreateSession so a test can check it without calling Stripe.
+func sessionParams(in payment.SessionInput) *stripeapi.CheckoutSessionCreateParams {
 	// Stripe refuses expires_at under 30 minutes from now; 31 leaves a margin.
 	// Send our deadline, unless it's earlier than Stripe allows.
 	earliest := time.Now().Add(31 * time.Minute)
@@ -84,20 +103,12 @@ func (s *Stripe) CreateSession(ctx context.Context, in payment.SessionInput) (pa
 				Quantity: stripeapi.Int64(1),
 			},
 		},
-		ExpiresAt: stripeapi.Int64(expiresAt.Unix()),
+		// Card only, whatever the shop turns on in Stripe. Apple Pay and
+		// Google Pay are cards to Stripe, so they still show.
+		AllowedPaymentMethodTypes: stripeapi.StringSlice([]string{"card"}),
+		ExpiresAt:                 stripeapi.Int64(expiresAt.Unix()),
 	}
-	param.SetIdempotencyKey(in.PaymentID.String())
-	param.AddMetadata("payment_id", in.PaymentID.String())
-
-	result, err := s.client.V1CheckoutSessions.Create(ctx, param)
-	if err != nil {
-		return payment.Session{}, stripeError(opCreateSession, err)
-	}
-
-	return payment.Session{
-		ProviderRef: result.ID,
-		RedirectURL: result.URL,
-	}, nil
+	return param
 }
 
 // CheckSession looks up a Checkout Session whose webhook never came and says
