@@ -70,8 +70,13 @@ lint: ## Lint both apps
 typecheck: ## Typecheck the frontend
 	cd $(FRONTEND) && npm run typecheck
 
-test: ## Run backend tests
-	cd $(BACKEND) && go test ./...
+TEST_DB := ecommerce_test
+
+test: ## Run backend tests on a fresh test database (dev data is never touched)
+	$(COMPOSE) up -d --wait postgres >/dev/null
+	$(COMPOSE) exec -T postgres psql -q -U postgres -c "DROP DATABASE IF EXISTS $(TEST_DB) WITH (FORCE)" -c "CREATE DATABASE $(TEST_DB)"
+	cd $(BACKEND) && export DATABASE_URL="postgres://postgres:postgres@localhost:5432/$(TEST_DB)?sslmode=disable" && \
+		$(GOOSE) -dir internal/db/migrations postgres "$$DATABASE_URL" up >/dev/null && go test ./...
 
 e2e: ## Browser tests on a throwaway database (stop `make dev` first)
 	@./scripts/e2e.sh
