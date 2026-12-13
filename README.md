@@ -22,7 +22,7 @@ make help         # all targets: env, migrate, seed, admin, sqlc, typecheck, ...
 
 `make setup` creates `backend/.env` and `frontend/.env` from their `.env.example` files. It generates `APP_ENCRYPTION_KEY` and `ADMIN_API_KEY`, and points the local storefront at the demo Stratford branch (`BRANCH_ID`, `STOREFRONT_KEY`). It never overwrites a value you've already set, so it's safe to run again. Use `make env` to do just the `.env` part.
 
-**CI** (GitHub Actions) runs on every pull request: gofmt, generated sqlc code up to date, `go vet`, build, migrations and `go test -race` against Postgres, and the frontend typecheck. `make test` and `make typecheck` run the same tests locally (integration tests need `DATABASE_URL`).
+**CI** (GitHub Actions) runs on every pull request: gofmt, generated sqlc code up to date, `go vet`, build, migrations and `go test -race` against Postgres, and the frontend typecheck. `make test` and `make typecheck` run the same tests locally; `make test` builds a fresh `ecommerce_test` database each run, so dev data is never touched.
 
 **Browser tests** (Playwright, `frontend/e2e/`): `make e2e` creates a fresh `ecommerce_e2e` database, seeds it, and starts the API with the fake payment provider plus a production build of the frontend on port 3100, then runs the tests. Your dev database isn't touched. It needs port 8080 free, because the fake payment page is served from there. First time only: `cd frontend && npx playwright install chromium`. Not in CI yet.
 
