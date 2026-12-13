@@ -73,13 +73,17 @@ func (s *Service) SimulateFakeEvent(ctx context.Context, providerRef string, kin
 		return fmt.Errorf("decrypt webhook secret for account %s: %w", account.ID, err)
 	}
 
-	body, err := json.Marshal(map[string]any{
+	msg := map[string]any{
 		"id":           "evt_" + uuid.NewString(),
 		"kind":         kind,
 		"payment_id":   p.ID,
 		"provider_ref": providerRef,
 		"amount":       p.AmountAuthorised,
-	})
+	}
+	if kind == EventFailed {
+		msg["failure_code"] = "generic_decline" // what Stripe's decline test card sends
+	}
+	body, err := json.Marshal(msg)
 	if err != nil {
 		return err
 	}

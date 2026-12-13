@@ -129,7 +129,7 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 	case EventAuthorised:
 		err = s.applyAuthorised(ctx, tx, p, ev)
 	case EventFailed:
-		_, err = q.MarkPaymentFailed(ctx, db.MarkPaymentFailedParams{ID: p.ID})
+		_, err = q.MarkPaymentFailed(ctx, db.MarkPaymentFailedParams{ID: p.ID, FailureCode: &ev.FailureCode})
 	case EventExpired:
 		_, err = q.MarkPaymentExpired(ctx, p.ID)
 	case EventCaptured:

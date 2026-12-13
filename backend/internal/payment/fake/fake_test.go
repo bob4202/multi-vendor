@@ -201,6 +201,12 @@ func TestWebhook(t *testing.T) {
 		t.Fatal("missing secret should be rejected")
 	}
 
+	// A failed event carries its decline code.
+	failed := `{"id":"evt_3","kind":"failed","payment_id":"` + pid.String() + `","failure_code":"generic_decline"}`
+	if ev, ok, err := post(failed, "s3cret"); !ok || err != nil || ev.FailureCode != "generic_decline" {
+		t.Fatalf("failed event should keep its code: %+v ok=%v err=%v", ev, ok, err)
+	}
+
 	// A kind we don't know: ignored, not an error.
 	odd := `{"id":"evt_2","kind":"banana","payment_id":"` + pid.String() + `"}`
 	if _, ok, err := post(odd, "s3cret"); ok || err != nil {
