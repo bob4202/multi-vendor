@@ -99,6 +99,13 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 			"payment_id", p.ID, "account_id", accountID, "event_id", ev.ID)
 		found = false
 	}
+	// Store an event only once it's applied. Stripe sends every event to
+	// every endpoint of the account, so a copy ignored here must not mark
+	// the event id as seen and make the right account's copy a duplicate.
+	if !found {
+		s.logger.Warn("payment webhook for unknown payment", "payment_id", ev.PaymentID, "event_id", ev.ID, "kind", ev.Kind)
+		return nil
+	}
 
 	payload := ev.Raw
 	if len(payload) == 0 {
@@ -107,7 +114,7 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 	inserted, err := q.InsertPaymentEvent(ctx, db.InsertPaymentEventParams{
 		Provider:  providerName,
 		EventID:   ev.ID,
-		PaymentID: pgtype.UUID{Bytes: p.ID, Valid: found},
+		PaymentID: pgtype.UUID{Bytes: p.ID, Valid: true},
 		Kind:      string(ev.Kind),
 		Payload:   payload,
 	})
@@ -116,10 +123,6 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 	}
 	if inserted == 0 {
 		return nil // already handled
-	}
-	if !found {
-		s.logger.Warn("payment webhook for unknown payment", "payment_id", ev.PaymentID, "event_id", ev.ID, "kind", ev.Kind)
-		return tx.Commit(ctx)
 	}
 
 	switch ev.Kind {
