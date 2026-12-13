@@ -70,6 +70,13 @@ func (s *Stripe) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool
 			ev.Amount = pi.AmountCapturable
 		case stripeapi.EventTypePaymentIntentPaymentFailed:
 			ev.Kind = payment.EventFailed
+			// latest_charge is only an id in webhooks; the error is on the intent.
+			if le := pi.LastPaymentError; le != nil {
+				ev.FailureCode = string(le.DeclineCode) // the detail, e.g. generic_decline
+				if ev.FailureCode == "" {
+					ev.FailureCode = string(le.Code) // e.g. expired_card has no decline code
+				}
+			}
 		case stripeapi.EventTypePaymentIntentSucceeded:
 			ev.Kind = payment.EventCaptured
 			ev.Amount = pi.AmountReceived

@@ -89,6 +89,8 @@ type Event struct {
 	RefundRef    string
 	RefundAmount int64
 	Raw          []byte
+	// Failed events: the provider's decline code, if it sent one.
+	FailureCode string
 }
 
 type Credentials struct {

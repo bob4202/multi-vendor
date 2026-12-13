@@ -242,6 +242,8 @@ type webhookBody struct {
 	// Refunded events: the one refund, as Refund returned it.
 	RefundRef    string `json:"refund_ref"`
 	RefundAmount int64  `json:"refund_amount"`
+	// Failed events: the decline code, like Stripe's.
+	FailureCode string `json:"failure_code"`
 }
 
 func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, error) {
@@ -294,6 +296,7 @@ func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, 
 		Amount:       b.Amount,
 		RefundRef:    b.RefundRef,
 		RefundAmount: b.RefundAmount,
+		FailureCode:  b.FailureCode,
 		Raw:          body, // already valid JSON, so it fits payment_events.payload
 	}, true, nil
 }
