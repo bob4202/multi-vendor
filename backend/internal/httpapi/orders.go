@@ -31,6 +31,7 @@ type placeOrderRequest struct {
 	Fulfilment struct {
 		Type string `json:"type"`
 		Date string `json:"date"`
+		Slot string `json:"slot"` // the slot's start, "HH:MM"
 	} `json:"fulfilment"`
 	Customer struct {
 		Name  string `json:"name"`
@@ -58,14 +59,11 @@ type rejectOrderRequest struct {
 // --- response ---------------------------------------------------------------
 
 type orderResponse struct {
-	ID         string `json:"id"`
-	Reference  string `json:"reference"`
-	Status     string `json:"status"`
-	Fulfilment struct {
-		Type string `json:"type"`
-		Date string `json:"date"`
-	} `json:"fulfilment"`
-	Customer struct {
+	ID         string                  `json:"id"`
+	Reference  string                  `json:"reference"`
+	Status     string                  `json:"status"`
+	Fulfilment orderFulfilmentResponse `json:"fulfilment"`
+	Customer   struct {
 		Name  string `json:"name"`
 		Email string `json:"email"`
 		Phone string `json:"phone"`
@@ -79,6 +77,7 @@ type orderResponse struct {
 	Total           int64                 `json:"total"`
 	CreatedAt       time.Time             `json:"created_at"`
 	AcceptDeadline  time.Time             `json:"accept_deadline"`
+	Scheduled       bool                  `json:"scheduled"` // accept_deadline is the slot's start, not a countdown
 	AcceptedAt      *time.Time            `json:"accepted_at"`
 	CancelledAt     *time.Time            `json:"cancelled_at"`
 
@@ -191,14 +190,14 @@ func toOrderResponse(o store.Order, branchName string) orderResponse {
 		Total:           o.Total,
 		CreatedAt:       o.CreatedAt,
 		AcceptDeadline:  o.AcceptDeadline,
+		Scheduled:       o.Scheduled,
 		AcceptedAt:      o.AcceptedAt,
 		CancelledAt:     o.CancelledAt,
 	}
 	if o.Status == store.AwaitingPayment {
 		resp.PaymentDeadline = o.PaymentDeadline
 	}
-	resp.Fulfilment.Type = o.FulfilmentType
-	resp.Fulfilment.Date = o.FulfilmentDate
+	resp.Fulfilment = toOrderFulfilment(o.FulfilmentType, o.FulfilmentDate, o.Slot)
 	resp.Customer.Name = o.CustomerName
 	resp.Customer.Email = o.CustomerEmail
 	resp.Customer.Phone = o.CustomerPhone
@@ -286,6 +285,7 @@ func (s *Server) handleStorefrontPlaceOrder(w http.ResponseWriter, r *http.Reque
 		IdempotencyKey:  key,
 		FulfillmentType: req.Fulfilment.Type,
 		FulfillmentDate: req.Fulfilment.Date,
+		FulfillmentSlot: req.Fulfilment.Slot,
 		CustomerName:    req.Customer.Name,
 		CustomerEmail:   req.Customer.Email,
 		CustomerPhone:   req.Customer.Phone,

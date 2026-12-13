@@ -35,13 +35,17 @@ type Address struct {
 }
 
 type Fulfilment struct {
+	Slots      Slots `json:"slots"`
 	Collection struct {
 		Enabled bool `json:"enabled"`
-		// Collection orders close this many minutes before the day's
-		// last closing time.
-		LastOrderMinutes int32 `json:"last_order_minutes"`
 	} `json:"collection"`
 	Delivery Delivery `json:"delivery"`
+}
+
+// Slots are the one-hour delivery and collection slots' settings.
+type Slots struct {
+	CutoffMinutes int32 `json:"cutoff_minutes"` // a slot closes this long before it starts
+	MaxOrders     int32 `json:"max_orders"`     // orders per slot, delivery and collection together
 }
 
 type Delivery struct {
@@ -86,8 +90,13 @@ var ErrClosureExists = errors.New("there is already an entry for that date")
 
 const defaultTimezone = "Europe/London"
 
-// DefaultLastOrderMinutes matches the column default in 0011_customer_side.sql.
-const DefaultLastOrderMinutes = 90
+// Slot defaults match the column defaults (0011, 0015); MaxSlotOrders is the
+// platform limit, also checked by the database.
+const (
+	DefaultSlotCutoffMinutes = 90
+	DefaultSlotMaxOrders     = 10
+	MaxSlotOrders            = 50
+)
 
 // GetStoreInfo returns the branch's details, or an empty StoreInfo if none
 // have been saved yet (so the portal can show a blank form, not an error).
@@ -95,7 +104,7 @@ func (s *Service) GetStoreInfo(ctx context.Context, branchID uuid.UUID) (StoreIn
 	info, err := s.queries.GetBranchInfo(ctx, branchID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		empty := StoreInfo{OpeningHours: []OpeningHour{}, Fulfilment: Fulfilment{Delivery: Delivery{PostcodePrefixes: []string{}}}}
-		empty.Fulfilment.Collection.LastOrderMinutes = DefaultLastOrderMinutes
+		empty.Fulfilment.Slots = Slots{CutoffMinutes: DefaultSlotCutoffMinutes, MaxOrders: DefaultSlotMaxOrders}
 		return empty, nil
 	}
 	if err != nil {
@@ -116,7 +125,7 @@ func (s *Service) GetStoreInfo(ctx context.Context, branchID uuid.UUID) (StoreIn
 		OpeningHours: make([]OpeningHour, 0, len(hours)),
 	}
 	out.Fulfilment.Collection.Enabled = info.Collection
-	out.Fulfilment.Collection.LastOrderMinutes = info.LastOrderMinutes
+	out.Fulfilment.Slots = Slots{CutoffMinutes: info.SlotCutoffMinutes, MaxOrders: info.SlotMaxOrders}
 	out.Fulfilment.Delivery = Delivery{
 		Enabled:          info.Delivery,
 		Fee:              info.DeliveryFee,
@@ -173,7 +182,8 @@ func (s *Service) SaveStoreInfo(ctx context.Context, branchID uuid.UUID, in Stor
 		DeliveryFreeOver:         d.FreeOver,
 		DeliveryMinOrder:         d.MinOrder,
 		DeliveryPostcodePrefixes: d.PostcodePrefixes,
-		LastOrderMinutes:         in.Fulfilment.Collection.LastOrderMinutes,
+		SlotCutoffMinutes:        in.Fulfilment.Slots.CutoffMinutes,
+		SlotMaxOrders:            in.Fulfilment.Slots.MaxOrders,
 	}); err != nil {
 		return StoreInfo{}, fmt.Errorf("save branch info: %w", err)
 	}
@@ -343,8 +353,11 @@ func validateStoreInfo(in StoreInfo) []Issue {
 		issues = append(issues, Issue{"email", "Enter a valid email address"})
 	}
 
-	if m := in.Fulfilment.Collection.LastOrderMinutes; m < 0 || m > 480 {
-		issues = append(issues, Issue{"fulfilment.collection.last_order_minutes", "Last orders must be between 0 and 480 minutes before closing"})
+	if m := in.Fulfilment.Slots.CutoffMinutes; m < 0 || m > 480 {
+		issues = append(issues, Issue{"fulfilment.slots.cutoff_minutes", "Cut-off must be between 0 and 480 minutes before the slot"})
+	}
+	if n := in.Fulfilment.Slots.MaxOrders; n < 1 || n > MaxSlotOrders {
+		issues = append(issues, Issue{"fulfilment.slots.max_orders", fmt.Sprintf("Orders per slot must be between 1 and %d", MaxSlotOrders)})
 	}
 
 	d := in.Fulfilment.Delivery

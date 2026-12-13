@@ -133,11 +133,12 @@ ORDER BY a.vendor_id, a.updated_at DESC;
 
 -- name: MarkOrderPaid :one
 -- Webhook 'authorised', same transaction as MarkPaymentAuthorised: the shop
--- sees the order now, and its accept countdown starts now. No row = the
+-- sees the order now. A "now" order's accept countdown starts now; a
+-- scheduled one must be accepted before its slot starts. No row = the
 -- order was already dropped (paid too late): queue a void.
 UPDATE orders
 SET status = 'pending',
-    accept_deadline = now() + make_interval(mins => sqlc.arg(accept_minutes)::int)
+    accept_deadline = coalesce(scheduled_for, now() + make_interval(mins => sqlc.arg(accept_minutes)::int))
 WHERE id = sqlc.arg(id)
   AND status = 'awaiting_payment'
   AND deleted = false

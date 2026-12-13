@@ -40,7 +40,7 @@ func (q *Queries) CountVendorOrders(ctx context.Context, arg CountVendorOrdersPa
 
 const findOpenOrdersByCollectionCode = `-- name: FindOpenOrdersByCollectionCode :many
 SELECT
-    o.id, o.branch_id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.customer_name, o.customer_email, o.customer_phone, o.address_line_1, o.address_line_2, o.address_city, o.address_postcode, o.notes, o.rejection_reason, o.subtotal, o.delivery_fee, o.total, o.idempotency_key, o.request_hash, o.deleted, o.created_at, o.updated_at, o.accept_deadline, o.accepted_at, o.cancelled_at, o.customer_account_id, o.allow_substitutions, o.terms_version, o.terms_accepted_at, o.collection_code, o.collection_code_attempts, o.ready_at, o.collect_by, o.payment_deadline,
+    o.id, o.branch_id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.customer_name, o.customer_email, o.customer_phone, o.address_line_1, o.address_line_2, o.address_city, o.address_postcode, o.notes, o.rejection_reason, o.subtotal, o.delivery_fee, o.total, o.idempotency_key, o.request_hash, o.deleted, o.created_at, o.updated_at, o.accept_deadline, o.accepted_at, o.cancelled_at, o.customer_account_id, o.allow_substitutions, o.terms_version, o.terms_accepted_at, o.collection_code, o.collection_code_attempts, o.ready_at, o.collect_by, o.payment_deadline, o.slot_start, o.slot_end, o.scheduled_for,
     (SELECT coalesce(sum(i.quantity), 0)::int FROM order_items i
       WHERE i.order_id = o.id AND i.status <> 'removed') AS item_count,
     EXISTS (SELECT 1 FROM order_items i
@@ -94,6 +94,9 @@ type FindOpenOrdersByCollectionCodeRow struct {
 	ReadyAt                pgtype.Timestamptz `json:"ready_at"`
 	CollectBy              pgtype.Timestamptz `json:"collect_by"`
 	PaymentDeadline        pgtype.Timestamptz `json:"payment_deadline"`
+	SlotStart              pgtype.Time        `json:"slot_start"`
+	SlotEnd                pgtype.Time        `json:"slot_end"`
+	ScheduledFor           pgtype.Timestamptz `json:"scheduled_for"`
 	ItemCount              int32              `json:"item_count"`
 	AwaitingCustomer       bool               `json:"awaiting_customer"`
 }
@@ -144,6 +147,9 @@ func (q *Queries) FindOpenOrdersByCollectionCode(ctx context.Context, arg FindOp
 			&i.ReadyAt,
 			&i.CollectBy,
 			&i.PaymentDeadline,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.ScheduledFor,
 			&i.ItemCount,
 			&i.AwaitingCustomer,
 		); err != nil {
@@ -231,7 +237,7 @@ func (q *Queries) ListOrderStatusEvents(ctx context.Context, orderID uuid.UUID) 
 
 const listVendorOrders = `-- name: ListVendorOrders :many
 SELECT
-    o.id, o.branch_id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.customer_name, o.customer_email, o.customer_phone, o.address_line_1, o.address_line_2, o.address_city, o.address_postcode, o.notes, o.rejection_reason, o.subtotal, o.delivery_fee, o.total, o.idempotency_key, o.request_hash, o.deleted, o.created_at, o.updated_at, o.accept_deadline, o.accepted_at, o.cancelled_at, o.customer_account_id, o.allow_substitutions, o.terms_version, o.terms_accepted_at, o.collection_code, o.collection_code_attempts, o.ready_at, o.collect_by, o.payment_deadline,
+    o.id, o.branch_id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.customer_name, o.customer_email, o.customer_phone, o.address_line_1, o.address_line_2, o.address_city, o.address_postcode, o.notes, o.rejection_reason, o.subtotal, o.delivery_fee, o.total, o.idempotency_key, o.request_hash, o.deleted, o.created_at, o.updated_at, o.accept_deadline, o.accepted_at, o.cancelled_at, o.customer_account_id, o.allow_substitutions, o.terms_version, o.terms_accepted_at, o.collection_code, o.collection_code_attempts, o.ready_at, o.collect_by, o.payment_deadline, o.slot_start, o.slot_end, o.scheduled_for,
     (SELECT coalesce(sum(i.quantity), 0)::int FROM order_items i
       WHERE i.order_id = o.id AND i.status <> 'removed') AS item_count,
     EXISTS (SELECT 1 FROM order_items i
@@ -243,6 +249,7 @@ WHERE o.branch_id = $1
   AND o.rejection_reason IS DISTINCT FROM 'payment_not_completed'
 ORDER BY
     CASE WHEN $3::bool THEN o.fulfilment_date END ASC,
+    CASE WHEN $3::bool THEN o.slot_start END ASC NULLS FIRST,
     CASE WHEN $3::bool THEN o.created_at END ASC,
     o.created_at DESC,
     o.id
@@ -293,12 +300,15 @@ type ListVendorOrdersRow struct {
 	ReadyAt                pgtype.Timestamptz `json:"ready_at"`
 	CollectBy              pgtype.Timestamptz `json:"collect_by"`
 	PaymentDeadline        pgtype.Timestamptz `json:"payment_deadline"`
+	SlotStart              pgtype.Time        `json:"slot_start"`
+	SlotEnd                pgtype.Time        `json:"slot_end"`
+	ScheduledFor           pgtype.Timestamptz `json:"scheduled_for"`
 	ItemCount              int32              `json:"item_count"`
 	AwaitingCustomer       bool               `json:"awaiting_customer"`
 }
 
-// queue = true sorts like a work queue (soonest fulfilment first, then
-// oldest order); otherwise newest orders come first.
+// queue = true sorts like a work queue (soonest fulfilment day, then slot
+// with slotless orders first, then oldest order); otherwise newest first.
 func (q *Queries) ListVendorOrders(ctx context.Context, arg ListVendorOrdersParams) ([]ListVendorOrdersRow, error) {
 	rows, err := q.db.Query(ctx, listVendorOrders,
 		arg.BranchID,
@@ -350,6 +360,9 @@ func (q *Queries) ListVendorOrders(ctx context.Context, arg ListVendorOrdersPara
 			&i.ReadyAt,
 			&i.CollectBy,
 			&i.PaymentDeadline,
+			&i.SlotStart,
+			&i.SlotEnd,
+			&i.ScheduledFor,
 			&i.ItemCount,
 			&i.AwaitingCustomer,
 		); err != nil {
@@ -390,7 +403,7 @@ WHERE id = $5
   AND status = $7
   AND deleted = false
   AND ($1 <> 'accepted' OR accept_deadline > now())
-RETURNING id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline
+RETURNING id, branch_id, reference, status, fulfilment_type, fulfilment_date, customer_name, customer_email, customer_phone, address_line_1, address_line_2, address_city, address_postcode, notes, rejection_reason, subtotal, delivery_fee, total, idempotency_key, request_hash, deleted, created_at, updated_at, accept_deadline, accepted_at, cancelled_at, customer_account_id, allow_substitutions, terms_version, terms_accepted_at, collection_code, collection_code_attempts, ready_at, collect_by, payment_deadline, slot_start, slot_end, scheduled_for
 `
 
 type TransitionOrderStatusParams struct {
@@ -456,6 +469,9 @@ func (q *Queries) TransitionOrderStatus(ctx context.Context, arg TransitionOrder
 		&i.ReadyAt,
 		&i.CollectBy,
 		&i.PaymentDeadline,
+		&i.SlotStart,
+		&i.SlotEnd,
+		&i.ScheduledFor,
 	)
 	return i, err
 }

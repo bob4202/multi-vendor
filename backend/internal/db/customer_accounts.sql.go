@@ -280,7 +280,7 @@ func (q *Queries) LinkPushSubscriptionToOrder(ctx context.Context, arg LinkPushS
 
 const listCustomerOrders = `-- name: ListCustomerOrders :many
 SELECT
-    o.id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.total, o.created_at,
+    o.id, o.reference, o.status, o.fulfilment_type, o.fulfilment_date, o.slot_start, o.slot_end, o.total, o.created_at,
     b.name AS branch_name,
     (SELECT coalesce(sum(i.quantity), 0)::int FROM order_items i
       WHERE i.order_id = o.id AND i.status <> 'removed') AS item_count,
@@ -306,6 +306,8 @@ type ListCustomerOrdersRow struct {
 	Status         string             `json:"status"`
 	FulfilmentType string             `json:"fulfilment_type"`
 	FulfilmentDate pgtype.Date        `json:"fulfilment_date"`
+	SlotStart      pgtype.Time        `json:"slot_start"`
+	SlotEnd        pgtype.Time        `json:"slot_end"`
 	Total          int64              `json:"total"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	BranchName     string             `json:"branch_name"`
@@ -328,6 +330,8 @@ func (q *Queries) ListCustomerOrders(ctx context.Context, arg ListCustomerOrders
 			&i.Status,
 			&i.FulfilmentType,
 			&i.FulfilmentDate,
+			&i.SlotStart,
+			&i.SlotEnd,
 			&i.Total,
 			&i.CreatedAt,
 			&i.BranchName,

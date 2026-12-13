@@ -5,11 +5,11 @@ SELECT * FROM branch_info WHERE branch_id = $1;
 INSERT INTO branch_info (
     branch_id, phone, email, address_line_1, address_line_2, city, postal_code, country, timezone,
     collection, delivery, delivery_fee, delivery_free_over, delivery_min_order, delivery_postcode_prefixes,
-    last_order_minutes
+    slot_cutoff_minutes, slot_max_orders
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13, $14, $15,
-    $16
+    $16, $17
 )
 ON CONFLICT (branch_id) DO UPDATE SET
     phone = EXCLUDED.phone,
@@ -26,8 +26,14 @@ ON CONFLICT (branch_id) DO UPDATE SET
     delivery_free_over = EXCLUDED.delivery_free_over,
     delivery_min_order = EXCLUDED.delivery_min_order,
     delivery_postcode_prefixes = EXCLUDED.delivery_postcode_prefixes,
-    last_order_minutes = EXCLUDED.last_order_minutes
+    slot_cutoff_minutes = EXCLUDED.slot_cutoff_minutes,
+    slot_max_orders = EXCLUDED.slot_max_orders
 RETURNING *;
+
+-- name: LockBranchSlots :one
+-- Taken in the order transaction before counting a slot's orders, so two
+-- checkouts racing for the last place run one after the other.
+SELECT slot_max_orders FROM branch_info WHERE branch_id = $1 FOR UPDATE;
 
 -- name: ListBranchOpeningHours :many
 SELECT * FROM branch_opening_hours

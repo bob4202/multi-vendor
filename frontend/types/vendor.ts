@@ -3,6 +3,7 @@
 
 import type {
   OrderItemStatus,
+  OrderFulfilment,
   OrderPayment,
   PaymentStatus,
   Substitution,
@@ -62,13 +63,14 @@ export interface OrderSummary {
   id: string
   reference: string
   status: OrderStatus
-  fulfilment: { type: FulfilmentType; date: string }
+  fulfilment: OrderFulfilment
   customer: { name: string; email: string; phone: string }
   item_count: number
   total: number
   created_at: string
   // A pending order is cancelled automatically if not accepted by then.
   accept_deadline: string
+  scheduled: boolean // accept_deadline = the slot's start, no ticking timer
   awaiting_customer: boolean // a substitute is waiting for the customer
   collect_by: string | null // ready collection orders: collect by then
   // Optional until the list endpoint sends it; the detail always does.
@@ -138,7 +140,10 @@ export interface StoreInfo {
     postcode: string | null
   }
   fulfilment: {
-    collection: { enabled: boolean; last_order_minutes: number }
+    // Orders close cutoff_minutes before each one-hour slot (0-480);
+    // max_orders per slot, delivery and collection together (1-50).
+    slots: { cutoff_minutes: number; max_orders: number }
+    collection: { enabled: boolean }
     delivery: {
       enabled: boolean
       fee: number

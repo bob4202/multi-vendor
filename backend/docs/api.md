@@ -81,6 +81,59 @@ Rules:
 - Repeating a request with the same `Idempotency-Key` returns the original order.
 - Payment is card only, online at checkout (no paying in the shop). Plan: [`backend/docs/payments-guide.md`](payments-guide.md).
 
+## Time slots (MV-12)
+
+Delivery and collection both use one-hour slots. The API makes the slots from the opening hours; shops don't draw them by hand.
+
+**Rules**
+- For each opening interval of a day (weekly hours, or the closure override for that date), slots start at `open` and step by one hour while `start + 1h <= close`. A shorter piece at the end is dropped (09:00–17:30 → 09:00 … 16:00–17:00).
+- A slot closes for orders `cutoff_minutes` before it starts (branch time). Once closed it isn't offered and can't be booked.
+- Booking window: today through today + 5 (branch time), as before, for **both** delivery and collection. Collection is no longer today-only.
+- Each slot takes at most `max_orders` orders, delivery and collection together. An order holds its place unless it is `rejected`, `cancelled` or `no_show`. Two checkouts racing for the last place must not both win: the database decides, inside the order transaction.
+- Old orders have no slot (`slot: null`).
+
+**Store info.** `GET /v1/store/branch` drops `collection_today` and `fulfilment.collection.last_order_minutes`, and adds:
+```json
+"slots": [
+  { "date": "2026-12-14", "start": "10:00", "end": "11:00", "available": true },
+  { "date": "2026-12-14", "start": "11:00", "end": "12:00", "available": false }
+]
+```
+Every slot from now through today + 5 whose cut-off hasn't passed, in date then start order. `available: false` = full. Times are branch-local `HH:MM`.
+
+**Vendor store info.** `GET|PUT /v1/vendor/branches/{id}/info` replaces `fulfilment.collection.last_order_minutes` with:
+```json
+"fulfilment": { "slots": { "cutoff_minutes": 60, "max_orders": 10 }, "collection": {...}, "delivery": {...} }
+```
+- `cutoff_minutes` 0–480 (the old `last_order_minutes` column, now per slot). `max_orders` 1–50 (50 is the platform limit), default 10.
+- 422 fields: `fulfilment.slots.cutoff_minutes`, `fulfilment.slots.max_orders`.
+
+**Placing an order.** `POST /v1/store/orders`:
+```json
+"fulfilment": { "type": "delivery", "date": "2026-12-14", "slot": "10:00" }
+```
+`slot` is the slot's start time, required for both types. 422 issues on field `fulfillment_slot`:
+- `invalid_slot`: no such slot on that date ("Choose one of the times shown.")
+- `slot_closed`: its cut-off has passed ("That time is no longer available. Please choose another.")
+- `slot_full`: no places left ("That time has just filled up. Please choose another.")
+
+`fulfillment_date` keeps its date checks (`invalid_date`). The old collection `ordering_closed` code is gone.
+
+**Orders in responses.** Every `fulfilment` object (storefront order, customer order list, vendor list and detail) becomes:
+```json
+"fulfilment": { "type": "collection", "date": "2026-12-14", "slot": { "start": "10:00", "end": "11:00" } }
+```
+- The vendor queue sorts by date, then slot start (orders without a slot first within their day).
+- Collection: `collect_by` is the later of the current rule (ready + window, no later than closing) and the slot's end, so an order made ready early isn't marked a no-show before its slot is over.
+- Emails that show the day also show the slot ("Sun 14 Dec, 10:00–11:00").
+
+**Accepting: "now" and "scheduled" orders.** The 5-minute accept timer only makes sense when someone is in the shop.
+- An order is **scheduled** unless, when it is placed, the shop is open right now (inside one of today's opening intervals, overrides included) **and** the slot is today. Decided once at placement and stored on the order.
+- "Now" orders: `accept_deadline` = payment + `ORDER_ACCEPT_TIMEOUT_MINUTES`, as before.
+- Scheduled orders: `accept_deadline` = the slot's start. Still pending then → cancelled as `not_accepted_in_time`, hold released, the same path a timeout takes now.
+- Old orders count as "now".
+- Order JSON (storefront order, vendor list and detail) gains `"scheduled": true|false`. The storefront shows no countdown for scheduled orders ("The shop will confirm when it opens"); the vendor portal shows "Accept before Sun 10:00" instead of a ticking timer.
+
 ## Vendor portal
 
 Multi-vendor: a **vendor** is a business that owns one or more branches. **Vendor users** log in to `/vendor`: owners see all of their vendor's branches; managers and staff see the branches they're assigned. The database enforces that a user can only be given their own vendor's branches (composite foreign keys in `0009_vendors.sql`). Vendors can't sign themselves up; the platform admin creates them.
@@ -159,10 +212,10 @@ Attention kinds, most urgent first: `payment_account_invalid` (card payments are
 **Decisions**
 - **Customer accounts belong to a vendor** (one per email per vendor), not to a branch or the whole platform. "My orders" shows all of that vendor's orders.
 - **Login is a 6-digit email code** (10 min, 5 tries, one code a minute). No passwords. Guest checkout stays; email and phone are always required.
-- **Collection is today only**, until the shop's *last orders* time (`last_order_minutes` before the day's last closing time). Delivery is unchanged for now.
+- **Collection and delivery both book a one-hour slot**, up to 5 days ahead (see Time slots).
 - **Collection code**: 6 digits, created when the shop accepts a collection order. Staff check it before handing over. They can override with a reason if the customer lost it.
 - **Substitutions**: staff propose a similar product; the customer must accept. The customer pays `min(original line, substitute)`, so the shop covers any increase. No answer within `SUBSTITUTION_TIMEOUT_MINUTES` (10) = the line is removed. The order can't be marked ready while an answer is pending. Checkout has "allow substitutions"; when off, unavailable items are just removed.
-- **Collection window**: once ready, collect within 60 min (or by closing time if sooner). 6 min after that it becomes `no_show` automatically. No refund, per the terms accepted at checkout (`terms_version` + time are stored on the order).
+- **Collection window**: once ready, collect within 60 min (or by closing time if sooner), but never before the booked slot ends. 6 min after that it becomes `no_show` automatically. No refund, per the terms accepted at checkout (`terms_version` + time are stored on the order).
 - **Live updates**: Server-Sent Events. A Postgres trigger on `orders` sends `NOTIFY order_events`; every API instance listens and streams to its clients. Next route handlers relay the stream, so the storefront key and session tokens stay on the server.
 - **Notifications**: a `notification_outbox` table (status changes are written by a trigger, substitutions by the service), worked through by one job using `FOR UPDATE SKIP LOCKED` (safe with several API instances). It sends email over SMTP (Mailpit locally) and Web Push (VAPID).
 - **Card payments (later)**: hold the total at checkout, capture the final amount at `ready`, release the hold if the order is cancelled before that. A `ready` order can't be cancelled (fresh goods, labour done); any refund is the store's choice. Substitutions only ever lower the total, so a partial capture always works. Plan: [`backend/docs/payments-guide.md`](payments-guide.md).
@@ -177,11 +230,9 @@ GET   /v1/store/me                                    → customer { id, email, 
 PATCH /v1/store/me             { name?, phone? }      → customer · 422 issues
 GET   /v1/store/me/orders?page&page_size              → Paginated<{ id, reference, status, branch_name, fulfilment, item_count, total, created_at, needs_action }>
 
-GET   /v1/store/branch         + fulfilment.collection.last_order_minutes
-                               + collection_today: { date, last_order_at, closes_at, accepting } | null
-                                 (null = closed today or collection off; accepting = false once last orders have passed)
+GET   /v1/store/branch         + slots (see Time slots)
 POST  /v1/store/orders         + terms_version (required), allow_substitutions (default true)
-                               collection: date must be today and before last_order_at (422 code "ordering_closed")
+                               fulfilment.slot required (see Time slots)
                                phone: UK number, stored as E.164 (422 field customer_phone)
 GET   /v1/store/orders/{id}    order + branch_name, allow_substitutions, collection_code (accepted..ready, collection only),
                                ready_at, collect_by, awaiting_customer, and per item:
@@ -198,7 +249,7 @@ A signed-in customer can also open their orders from the vendor's other branches
 **Vendor API additions**
 
 ```
-GET|PUT /v1/vendor/branches/{id}/info      + fulfilment.collection.last_order_minutes (0-480)
+GET|PUT /v1/vendor/branches/{id}/info      + fulfilment.slots { cutoff_minutes, max_orders } (see Time slots)
 GET  …/orders/lookup?code=123456           → { data: [order summary] } (open collection orders only) · 404
 POST …/orders/{orderId}/status             + collection_code | code_override_reason   (required for ready → completed on collection)
                                            422 field collection_code if wrong; ready is refused (422) while awaiting_customer
@@ -345,11 +396,3 @@ PATCH /v1/vendor/branches/{id}/products/{productId}   { "available": false }
 ```
 - Needs `trigger_sync` permission (owner, manager); staff get 403.
 - Stored as a vendor override on `branch_products`; a sync must not overwrite it.
-
-### Same-day delivery cut-off
-
-Today the API accepts delivery for today until midnight, even after the shop's last orders. The frontend now hides "Today" once collection's last orders have passed (`lib/fulfilment.ts`), but the API should enforce it:
-
-- Add `delivery.last_order_minutes` (like collection's) to the store info.
-- `POST /v1/store/orders` with `fulfillment_type: "delivery"` and today's date after that time → 422 `fulfillment_date` "Today's deliveries have closed. Choose another day."
-- Optionally add `delivery_days: ["2026-12-07", ...]` to `/v1/store/branch` so the frontend stops copying the open-day rules.

@@ -37,12 +37,13 @@ interface Draft {
   city: string
   postcode: string
   collection: boolean
-  lastOrderMinutes: string
   delivery: boolean
   fee: string
   minOrder: string
   freeOver: string
   postcodes: string
+  cutoffMinutes: string
+  maxOrders: string
   hours: WeekHours
 }
 
@@ -56,12 +57,13 @@ function toDraft(info: StoreInfo): Draft {
     city: info.address.city ?? "",
     postcode: info.address.postcode ?? "",
     collection: info.fulfilment.collection.enabled,
-    lastOrderMinutes: String(info.fulfilment.collection.last_order_minutes),
     delivery: d.enabled,
     fee: penceToPoundsInput(d.fee),
     minOrder: penceToPoundsInput(d.min_order),
     freeOver: penceToPoundsInput(d.free_over),
     postcodes: d.postcode_prefixes.join(", "),
+    cutoffMinutes: String(info.fulfilment.slots.cutoff_minutes),
+    maxOrders: String(info.fulfilment.slots.max_orders),
     hours: toWeekHours(info.opening_hours),
   }
 }
@@ -82,16 +84,22 @@ function fromDraft(
   if (Number.isNaN(minOrder)) errors["fulfilment.delivery.min_order"] = money
   if (freeOver !== null && Number.isNaN(freeOver))
     errors["fulfilment.delivery.free_over"] = money
-  const lastOrderMinutes = Number(d.lastOrderMinutes.trim() || "0")
-  if (
-    !Number.isInteger(lastOrderMinutes) ||
-    lastOrderMinutes < 0 ||
-    lastOrderMinutes > 480
-  ) {
-    errors["fulfilment.collection.last_order_minutes"] =
-      "Enter minutes between 0 and 480"
+  const whole = (v: string, min: number, max: number) => {
+    const n = Number(v.trim() || "NaN")
+    return Number.isInteger(n) && n >= min && n <= max ? n : null
   }
-  if (Object.keys(errors).length > 0) return { errors }
+  const cutoffMinutes = whole(d.cutoffMinutes, 0, 480)
+  const maxOrders = whole(d.maxOrders, 1, 50)
+  if (cutoffMinutes === null)
+    errors["fulfilment.slots.cutoff_minutes"] = "Enter minutes from 0 to 480"
+  if (maxOrders === null)
+    errors["fulfilment.slots.max_orders"] = "Enter a number from 1 to 50"
+  if (
+    Object.keys(errors).length > 0 ||
+    cutoffMinutes === null ||
+    maxOrders === null
+  )
+    return { errors }
 
   return {
     info: {
@@ -104,10 +112,8 @@ function fromDraft(
         postcode: orNull(d.postcode),
       },
       fulfilment: {
-        collection: {
-          enabled: d.collection,
-          last_order_minutes: lastOrderMinutes,
-        },
+        slots: { cutoff_minutes: cutoffMinutes, max_orders: maxOrders },
+        collection: { enabled: d.collection },
         delivery: {
           enabled: d.delivery,
           fee,
@@ -226,6 +232,36 @@ function StoreInfoForm({
     </Field>
   )
 
+  const whole = (
+    key: "cutoffMinutes" | "maxOrders",
+    label: string,
+    apiField: string,
+    unit: string,
+    description: string
+  ) => (
+    <Field data-invalid={!!errors[apiField] || undefined}>
+      <FieldLabel htmlFor={key}>{label}</FieldLabel>
+      <div className="relative">
+        <Input
+          id={key}
+          inputMode="numeric"
+          className="pr-20"
+          value={draft[key]}
+          onChange={(e) => set(key, e.target.value)}
+          aria-invalid={!!errors[apiField] || undefined}
+        />
+        <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm text-muted-foreground">
+          {unit}
+        </span>
+      </div>
+      {errors[apiField] ? (
+        <FieldError>{errors[apiField]}</FieldError>
+      ) : (
+        <FieldDescription>{description}</FieldDescription>
+      )}
+    </Field>
+  )
+
   return (
     <form onSubmit={save} className="flex flex-col gap-8">
       <fieldset disabled={readOnly || pending} className="contents">
@@ -259,51 +295,12 @@ function StoreInfoForm({
                   Collection in store
                 </FieldLabel>
                 <FieldDescription>
-                  Same day only. Customers collect within an hour of being told
-                  it&apos;s ready.
+                  Customers pick a one-hour slot, and collect within an hour of
+                  being told it&apos;s ready.
                 </FieldDescription>
               </FieldContent>
             </Field>
 
-            {draft.collection && (
-              <Field
-                className="animate-in duration-200 fade-in-0 sm:max-w-xs"
-                data-invalid={
-                  !!errors["fulfilment.collection.last_order_minutes"] ||
-                  undefined
-                }
-              >
-                <FieldLabel htmlFor="last-order-minutes">
-                  Last orders
-                </FieldLabel>
-                <div className="relative">
-                  <Input
-                    id="last-order-minutes"
-                    inputMode="numeric"
-                    className="pr-36"
-                    value={draft.lastOrderMinutes}
-                    onChange={(e) => set("lastOrderMinutes", e.target.value)}
-                    aria-invalid={
-                      !!errors["fulfilment.collection.last_order_minutes"] ||
-                      undefined
-                    }
-                  />
-                  <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-sm text-muted-foreground">
-                    minutes before closing
-                  </span>
-                </div>
-                {errors["fulfilment.collection.last_order_minutes"] ? (
-                  <FieldError>
-                    {errors["fulfilment.collection.last_order_minutes"]}
-                  </FieldError>
-                ) : (
-                  <FieldDescription>
-                    Leave time to pick the order and for the customer to collect
-                    it.
-                  </FieldDescription>
-                )}
-              </Field>
-            )}
             <Field orientation="horizontal">
               <Switch
                 id="delivery"
@@ -372,6 +369,28 @@ function StoreInfoForm({
             errors={periodErrors(draft.hours, errors)}
             disabled={readOnly}
           />
+        </Section>
+
+        <Section
+          title="Time slots"
+          description="Made from your opening hours: one-hour slots, bookable up to 5 days ahead."
+        >
+          <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {whole(
+              "cutoffMinutes",
+              "Stop taking orders",
+              "fulfilment.slots.cutoff_minutes",
+              "minutes",
+              "Before each slot starts. Leave time to pick the order."
+            )}
+            {whole(
+              "maxOrders",
+              "Orders per slot",
+              "fulfilment.slots.max_orders",
+              "orders",
+              "Delivery and collection together, up to 50."
+            )}
+          </FieldGroup>
         </Section>
       </fieldset>
 

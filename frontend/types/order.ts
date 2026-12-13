@@ -15,10 +15,7 @@ export type OrderStatus =
 // A line's state after the shop has picked it: still as ordered, waiting
 // for the customer to answer a substitute, swapped, or taken off.
 export type OrderItemStatus =
-  | "ok"
-  | "awaiting_customer"
-  | "substituted"
-  | "removed"
+  "ok" | "awaiting_customer" | "substituted" | "removed"
 
 export interface Substitution {
   id: string
@@ -62,11 +59,18 @@ export interface OrderPayment {
   amount_refunded: number
 }
 
+// slot = the booked hour, branch-local "HH:MM"; null on orders from before slots.
+export interface OrderFulfilment {
+  type: FulfilmentType
+  date: string
+  slot: { start: string; end: string } | null
+}
+
 export interface Order {
   id: string
   reference: string // "TH-10002"
   status: OrderStatus
-  fulfilment: { type: FulfilmentType; date: string }
+  fulfilment: OrderFulfilment
   customer: { name: string; email: string; phone: string }
   address: {
     line1: string
@@ -84,6 +88,9 @@ export interface Order {
   total: number
   created_at: string
   accept_deadline: string // ISO timestamp - the shop must accept before this
+  // Placed while the shop was shut or for a later day: accept_deadline is
+  // the slot's start, not a few minutes after payment.
+  scheduled: boolean
   accepted_at: string | null
   cancelled_at: string | null
   branch_name: string
@@ -102,7 +109,7 @@ export interface CustomerOrderSummary {
   reference: string
   status: OrderStatus
   branch_name: string
-  fulfilment: { type: FulfilmentType; date: string }
+  fulfilment: OrderFulfilment
   item_count: number
   total: number
   created_at: string
@@ -119,6 +126,9 @@ export interface OrderIssue {
     | "unavailable"
     | "fulfilment_unavailable"
     | "invalid_date"
+    | "invalid_slot"
+    | "slot_closed"
+    | "slot_full"
     | "outside_delivery_area"
     | "below_min_order"
     | "price_changed"
@@ -130,7 +140,7 @@ export interface OrderIssue {
 
 export interface PlaceOrderRequest {
   items: { product_id: string; quantity: number }[]
-  fulfilment: { type: FulfilmentType; date: string }
+  fulfilment: { type: FulfilmentType; date: string; slot: string } // slot = start, "10:00"
   customer: { name: string; email: string; phone: string }
   address?: { line1: string; line2: string; city: string; postcode: string }
   notes: string

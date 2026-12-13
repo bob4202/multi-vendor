@@ -19,6 +19,7 @@ type PlaceOrderInput struct {
 	Items           []ItemInput
 	FulfillmentType string // "collection" or "delivery"
 	FulfillmentDate string
+	FulfillmentSlot string // the slot's start, "HH:MM" in branch time
 
 	CustomerName  string
 	CustomerEmail string
@@ -109,6 +110,9 @@ func checkInput(in PlaceOrderInput) []Problem {
 
 	if strings.TrimSpace(in.FulfillmentDate) == "" || !validateDate(in.FulfillmentDate) {
 		problems = append(problems, Problem{Code: "invalid", Field: "fulfillment_date", Message: "Choose a valid date."})
+	}
+	if strings.TrimSpace(in.FulfillmentSlot) == "" {
+		problems = append(problems, Problem{Code: "invalid_slot", Field: "fulfillment_slot", Message: "Choose one of the times shown."})
 	}
 
 	return problems

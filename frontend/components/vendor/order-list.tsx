@@ -73,10 +73,7 @@ function OrderList({
               </div>
               <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span className="flex flex-col">
-                  <FulfilmentLabel
-                    type={o.fulfilment.type}
-                    date={o.fulfilment.date}
-                  />
+                  <FulfilmentLabel fulfilment={o.fulfilment} />
                   <Late order={o} />
                 </span>
                 <span>{itemsLabel(o.item_count)}</span>
@@ -130,10 +127,7 @@ function OrderList({
                   </div>
                 </TableCell>
                 <TableCell>
-                  <FulfilmentLabel
-                    type={o.fulfilment.type}
-                    date={o.fulfilment.date}
-                  />
+                  <FulfilmentLabel fulfilment={o.fulfilment} />
                   <Late order={o} />
                 </TableCell>
                 <TableCell>
@@ -185,7 +179,10 @@ function OrderFlags({ order }: { order: OrderSummary }) {
         <PaymentStatusBadge status={payment} />
       )}
       {order.status === "pending" && (
-        <AcceptCountdown deadline={order.accept_deadline} />
+        <AcceptCountdown
+          deadline={order.accept_deadline}
+          scheduled={order.scheduled}
+        />
       )}
       {order.awaiting_customer && (
         <span className="text-xs font-medium text-warning">

@@ -65,7 +65,8 @@ type BranchInfo struct {
 	DeliveryPostcodePrefixes []string           `json:"delivery_postcode_prefixes"`
 	CreatedAt                pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt                pgtype.Timestamptz `json:"updated_at"`
-	LastOrderMinutes         int32              `json:"last_order_minutes"`
+	SlotCutoffMinutes        int32              `json:"slot_cutoff_minutes"`
+	SlotMaxOrders            int32              `json:"slot_max_orders"`
 }
 
 type BranchOpeningHour struct {
@@ -231,6 +232,9 @@ type Order struct {
 	ReadyAt                pgtype.Timestamptz `json:"ready_at"`
 	CollectBy              pgtype.Timestamptz `json:"collect_by"`
 	PaymentDeadline        pgtype.Timestamptz `json:"payment_deadline"`
+	SlotStart              pgtype.Time        `json:"slot_start"`
+	SlotEnd                pgtype.Time        `json:"slot_end"`
+	ScheduledFor           pgtype.Timestamptz `json:"scheduled_for"`
 }
 
 type OrderItem struct {

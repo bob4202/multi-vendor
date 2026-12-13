@@ -12,8 +12,8 @@ WHERE branch_id = sqlc.arg(branch_id)
   AND rejection_reason IS DISTINCT FROM 'payment_not_completed';
 
 -- name: ListVendorOrders :many
--- queue = true sorts like a work queue (soonest fulfilment first, then
--- oldest order); otherwise newest orders come first.
+-- queue = true sorts like a work queue (soonest fulfilment day, then slot
+-- with slotless orders first, then oldest order); otherwise newest first.
 SELECT
     o.*,
     (SELECT coalesce(sum(i.quantity), 0)::int FROM order_items i
@@ -27,6 +27,7 @@ WHERE o.branch_id = sqlc.arg(branch_id)
   AND o.rejection_reason IS DISTINCT FROM 'payment_not_completed'
 ORDER BY
     CASE WHEN sqlc.arg(queue)::bool THEN o.fulfilment_date END ASC,
+    CASE WHEN sqlc.arg(queue)::bool THEN o.slot_start END ASC NULLS FIRST,
     CASE WHEN sqlc.arg(queue)::bool THEN o.created_at END ASC,
     o.created_at DESC,
     o.id

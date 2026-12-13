@@ -192,6 +192,13 @@ func compose(kind string, o store.Order, detail map[string]any, b db.GetOrderNot
 		subject = fmt.Sprintf("Order %s confirmed", ref)
 		pushTitle, pushBody = "Order confirmed", fmt.Sprintf("%s is preparing %s.", shop, ref)
 		lines = append(lines, fmt.Sprintf("Good news - %s has accepted your order %s.", shop, ref))
+		if when := slotLabel(o); when != "" {
+			if isCollection {
+				lines = append(lines, "Collection: "+when+".")
+			} else {
+				lines = append(lines, "Delivery: "+when+".")
+			}
+		}
 		if isCollection && o.CollectionCode != nil {
 			lines = append(lines,
 				fmt.Sprintf("Your collection code is %s. Show it at the counter when you collect.", *o.CollectionCode),
@@ -342,4 +349,14 @@ func toHTML(lines []string, link, shop string) string {
 
 func escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+}
+
+// slotLabel is the order's day and slot, e.g. "Sun 14 Dec, 10:00–11:00";
+// "" for orders from before slots.
+func slotLabel(o store.Order) string {
+	day, err := time.Parse(time.DateOnly, o.FulfilmentDate)
+	if o.Slot == nil || err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%s, %s–%s", day.Format("Mon 2 Jan"), o.Slot.Start, o.Slot.End)
 }

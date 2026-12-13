@@ -36,6 +36,15 @@ export function formatDateLabel(isoDate: string) {
   }).format(new Date(`${isoDate}T00:00:00Z`))
 }
 
+// "Sun 14 Dec, 10:00–11:00"; just the day for orders from before slots.
+export function formatSlot(
+  date: string,
+  slot: { start: string; end: string } | null
+) {
+  const day = formatDateLabel(date)
+  return slot ? `${day}, ${slot.start}–${slot.end}` : day
+}
+
 // ISO timestamp -> "14 Oct, 09:30" (UK time)
 export function formatDateTime(timestamp: string) {
   return new Intl.DateTimeFormat("en-GB", {
