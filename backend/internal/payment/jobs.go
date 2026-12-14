@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -250,11 +251,8 @@ func (s *Service) failOrRetry(ctx context.Context, job db.ClaimDuePaymentJobsRow
 			if err := s.captureGiveUp(ctx, job, message); err != nil {
 				s.logger.Error("marking capture failed", "id", job.ID, "payment_id", job.PaymentID, "error", err)
 			}
-		} else {
-			err := s.queries.MarkPaymentJobFailed(ctx, db.MarkPaymentJobFailedParams{LastError: &message, ID: job.ID})
-			if err != nil {
-				s.logger.Error("marking payment job failed", "id", job.ID, "error", err)
-			}
+		} else if err := s.jobGiveUp(ctx, job, message); err != nil {
+			s.logger.Error("marking payment job failed", "id", job.ID, "error", err)
 		}
 		return
 	}
@@ -272,11 +270,41 @@ func (s *Service) failOrRetry(ctx context.Context, job db.ClaimDuePaymentJobsRow
 	}
 }
 
+// jobGiveUp marks a void or refund job failed and queues its job_failed
+// alert in one transaction, so the alert can't be lost.
+func (s *Service) jobGiveUp(ctx context.Context, job db.ClaimDuePaymentJobsRow, message string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) // no-op after Commit
+	q := s.queries.WithTx(tx)
+
+	if err := q.MarkPaymentJobFailed(ctx, db.MarkPaymentJobFailedParams{LastError: &message, ID: job.ID}); err != nil {
+		return err
+	}
+	if err := queueJobAlert(ctx, q, "job_failed", job.ID, message); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// queueJobAlert saves the alert for a job just marked failed, inside the
+// caller's transaction, and wakes the notification worker on commit.
+func queueJobAlert(ctx context.Context, q *db.Queries, kind string, jobID uuid.UUID, message string) error {
+	n, err := q.InsertPaymentJobAlert(ctx, db.InsertPaymentJobAlertParams{Kind: kind, JobID: jobID, Message: message})
+	if err != nil || n == 0 {
+		return err
+	}
+	return q.NotifyOutbox(ctx)
+}
+
 // captureGiveUp handles a capture job that stopped for good: the job is
-// marked failed, the payment capture_failed and the order history gets a
-// "payment" line, all in one transaction so none of it can be half saved.
-// A payment that isn't authorised any more (a webhook got there first) only
-// has its job marked failed.
+// marked failed, the payment capture_failed, the order history gets a
+// "payment" line and a capture_failed alert is queued, all in one
+// transaction so none of it can be half saved. A payment that isn't
+// authorised any more (a webhook got there first) only has its job marked
+// failed: there's nothing to alert about.
 func (s *Service) captureGiveUp(ctx context.Context, job db.ClaimDuePaymentJobsRow, message string) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -323,6 +351,9 @@ func (s *Service) captureGiveUp(ctx context.Context, job db.ClaimDuePaymentJobsR
 		Kind:       "payment",
 		Note:       &note,
 	}); err != nil {
+		return err
+	}
+	if err := queueJobAlert(ctx, q, "capture_failed", job.ID, message); err != nil {
 		return err
 	}
 

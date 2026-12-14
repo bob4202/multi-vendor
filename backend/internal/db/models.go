@@ -307,6 +307,23 @@ type Payment struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
+type PaymentAlert struct {
+	ID            int64              `json:"id"`
+	Kind          string             `json:"kind"`
+	VendorID      uuid.UUID          `json:"vendor_id"`
+	BranchID      pgtype.UUID        `json:"branch_id"`
+	OrderID       pgtype.UUID        `json:"order_id"`
+	PaymentID     pgtype.UUID        `json:"payment_id"`
+	AccountID     pgtype.UUID        `json:"account_id"`
+	PaymentJobID  pgtype.UUID        `json:"payment_job_id"`
+	Detail        []byte             `json:"detail"`
+	Attempts      int32              `json:"attempts"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	LastError     *string            `json:"last_error"`
+	SentAt        pgtype.Timestamptz `json:"sent_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type PaymentEvent struct {
 	Provider   string             `json:"provider"`
 	EventID    string             `json:"event_id"`

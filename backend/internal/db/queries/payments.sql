@@ -544,3 +544,60 @@ WHERE p.status = 'created'
   AND p.created_at <= now() - make_interval(mins => sqlc.arg(min_age_minutes)::int)
 ORDER BY p.created_at
 LIMIT sqlc.arg(batch_size)::int;
+
+-- Payment alerts (MV-5) -------------------------------------------------------------
+-- Emails to platform admins and the vendor's owners. Inserted in the same
+-- transaction as the change they announce; call NotifyOutbox in that
+-- transaction too, so the notification worker wakes on commit.
+
+-- name: InsertPaymentJobAlert :execrows
+-- capture_failed or job_failed, for a job just marked failed. 0 rows = the
+-- job isn't failed (another worker finished it) or already has its alert.
+INSERT INTO payment_alerts (kind, vendor_id, branch_id, order_id, payment_id, account_id, payment_job_id, detail)
+SELECT sqlc.arg(kind), a.vendor_id, p.branch_id, p.order_id, p.id, a.id, j.id,
+    jsonb_build_object('message', sqlc.arg(message)::text, 'amount', j.amount, 'job_kind', j.kind)
+FROM payment_jobs j
+JOIN payments p ON p.id = j.payment_id
+JOIN vendor_payment_accounts a ON a.id = p.payment_account_id
+WHERE j.id = sqlc.arg(job_id)
+  AND j.status = 'failed'
+ON CONFLICT (payment_job_id) DO NOTHING;
+
+-- name: InsertAccountInvalidAlert :exec
+-- Only call it when MarkVendorPaymentAccountInvalid changed the row, so an
+-- account already invalid doesn't alert again.
+INSERT INTO payment_alerts (kind, vendor_id, account_id, detail)
+SELECT 'account_invalid', a.vendor_id, a.id, jsonb_build_object('message', sqlc.arg(message)::text)
+FROM vendor_payment_accounts a
+WHERE a.id = sqlc.arg(account_id);
+
+-- name: ClaimDuePaymentAlerts :many
+-- Locked until the claiming transaction ends; other instances skip them.
+SELECT al.id, al.kind, al.vendor_id, al.detail, al.attempts,
+    v.name AS vendor_name, b.name AS branch_name, o.reference AS order_reference
+FROM payment_alerts al
+JOIN vendors v ON v.id = al.vendor_id
+LEFT JOIN branches b ON b.id = al.branch_id
+LEFT JOIN orders o ON o.id = al.order_id
+WHERE al.sent_at IS NULL
+  AND al.next_attempt_at <= now()
+ORDER BY al.id
+LIMIT 20
+FOR UPDATE OF al SKIP LOCKED;
+
+-- name: ListPaymentAlertRecipients :many
+-- Every active platform admin and the vendor's active owners.
+SELECT email FROM platform_admins WHERE is_active
+UNION
+SELECT email FROM vendor_users
+WHERE vendor_id = sqlc.arg(vendor_id) AND role = 'owner' AND is_active;
+
+-- name: MarkPaymentAlertSent :exec
+UPDATE payment_alerts
+SET sent_at = now(), attempts = attempts + 1, last_error = sqlc.narg(last_error)
+WHERE id = sqlc.arg(id);
+
+-- name: MarkPaymentAlertRetry :exec
+UPDATE payment_alerts
+SET attempts = attempts + 1, last_error = sqlc.arg(last_error), next_attempt_at = sqlc.arg(next_attempt_at)
+WHERE id = sqlc.arg(id);

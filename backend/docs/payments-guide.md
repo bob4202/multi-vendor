@@ -612,7 +612,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 - [ ] B23 Expose only `/v1/webhooks/*` publicly (or the Next relay) and set `PUBLIC_WEBHOOK_BASE_URL`
 - [ ] B24 Update terms (`TERMS_VERSION`): the shop, not the platform, takes the payment; card holds, captures and refunds
 - [ ] F7 Docs: contract in `api.md`, README roadmap
-- [ ] B25 Alerts for failed `payment_jobs`, `capture_failed` and `invalid` accounts (fits the logging work in README "Later")
+- [x] B25 Alerts for failed `payment_jobs`, `capture_failed` and `invalid` accounts (MV-5): the change and a `payment_alerts` row are saved in one transaction, then the notification worker emails every platform admin and the vendor's owners at once, with retries
 
 ### Later
 

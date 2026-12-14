@@ -80,7 +80,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 - Each branch's products sync on a schedule from its inventory system (through an `inventory.Provider`) into `products` (shared catalogue) and `branch_products` (per-branch price and availability). Nothing is ever written back.
 - Each storefront deployment is one branch, set by `BRANCH_ID` and `STOREFRONT_KEY`. Only the Next server calls the API, so keys and session tokens never reach the browser.
 - Orders wait for the shop to accept them (`ORDER_ACCEPT_TIMEOUT_MINUTES`, default 5), then move through picking and ready to completed. Background jobs handle timeouts, unpaid orders, substitutions and no-shows.
-- Emails and push notifications go out from a `notification_outbox` table; payment capture, void and refund calls go through a `payment_jobs` queue.
+- Emails and push notifications go out from a `notification_outbox` table; payment capture, void and refund calls go through a `payment_jobs` queue. Payment problems (a charge, refund or void that gave up, a refused payment key) email platform admins and the shop's owners from a `payment_alerts` table.
 
 ## Docs
 
@@ -91,7 +91,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 
 ## Roadmap
 
-- **Card payments:** Stripe next (see the payments guide). Done: delivery bookable up to 5 days ahead, retry or cancel a failed charge from the portal, shop owners connect their own Stripe key from the vendor portal (Payments page; managers can look)
+- **Card payments:** Stripe next (see the payments guide). Done: delivery bookable up to 5 days ahead, retry or cancel a failed charge from the portal, shop owners connect their own Stripe key from the vendor portal (Payments page; managers can look), payment problems emailed to admins and owners
 - **Weighed items:** products sold per kg and ordered by weight, weighed at the counter, scale receipt photos and a giveaway report for management (see the weighed items guide)
 - Vendors marking products as featured
 - User management: adding, removing and disabling staff, changing roles; password reset by email

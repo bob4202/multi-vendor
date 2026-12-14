@@ -80,19 +80,40 @@ func (s *Service) WithConnect(appEnv, publicWebhookBaseURL string) *Service {
 	return s
 }
 
-// markAccountInvalid turns card payments off for an account whose key the provider refused. Other errors are ignored.
+// markAccountInvalid turns card payments off for an account whose key the
+// provider refused, and queues an account_invalid alert in the same
+// transaction, only when the account actually changed (not when it was
+// already invalid or disabled). Other errors are ignored.
 func (s *Service) markAccountInvalid(ctx context.Context, accountID uuid.UUID, cause error) error {
-	if errors.Is(cause, ErrInvalidCredentials) {
-		msg := "Stripe rejected the key (revoked, rolled or missing a permission). Connect a new key."
-		_, err := s.queries.MarkVendorPaymentAccountInvalid(ctx, db.MarkVendorPaymentAccountInvalidParams{
-			ID:        accountID,
-			LastError: &msg,
-		})
-		if err != nil {
-			return fmt.Errorf("mark payment account invalid: %w", err)
-		}
-		s.logger.Warn("payment account marked invalid", "account_id", accountID, "cause", cause)
+	if !errors.Is(cause, ErrInvalidCredentials) {
+		return nil
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("mark payment account invalid: %w", err)
+	}
+	defer tx.Rollback(ctx) // no-op after Commit
+	q := s.queries.WithTx(tx)
 
+	msg := "Stripe rejected the key (revoked, rolled or missing a permission). Connect a new key."
+	changed, err := q.MarkVendorPaymentAccountInvalid(ctx, db.MarkVendorPaymentAccountInvalidParams{
+		ID:        accountID,
+		LastError: &msg,
+	})
+	if err != nil {
+		return fmt.Errorf("mark payment account invalid: %w", err)
+	}
+	if changed == 1 {
+		if err := q.InsertAccountInvalidAlert(ctx, db.InsertAccountInvalidAlertParams{AccountID: accountID, Message: cause.Error()}); err != nil {
+			return fmt.Errorf("queue account invalid alert: %w", err)
+		}
+		if err := q.NotifyOutbox(ctx); err != nil {
+			return fmt.Errorf("queue account invalid alert: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("mark payment account invalid: %w", err)
+	}
+	s.logger.Warn("payment account marked invalid", "account_id", accountID, "cause", cause, "changed", changed == 1)
 	return nil
 }
