@@ -2,3 +2,6 @@
 /bin/
 *.log
 tmp/
+
+# go build ./cmd/api output
+/api

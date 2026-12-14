@@ -75,7 +75,7 @@ func (q *Queries) CancelQueuedPaymentJobs(ctx context.Context, arg CancelQueuedP
 }
 
 const claimDuePaymentAlerts = `-- name: ClaimDuePaymentAlerts :many
-SELECT al.id, al.kind, al.vendor_id, al.detail, al.attempts,
+SELECT al.id, al.kind, al.vendor_id, al.detail, al.attempts, al.created_at,
     v.name AS vendor_name, b.name AS branch_name, o.reference AS order_reference
 FROM payment_alerts al
 JOIN vendors v ON v.id = al.vendor_id
@@ -89,14 +89,15 @@ FOR UPDATE OF al SKIP LOCKED
 `
 
 type ClaimDuePaymentAlertsRow struct {
-	ID             int64     `json:"id"`
-	Kind           string    `json:"kind"`
-	VendorID       uuid.UUID `json:"vendor_id"`
-	Detail         []byte    `json:"detail"`
-	Attempts       int32     `json:"attempts"`
-	VendorName     string    `json:"vendor_name"`
-	BranchName     *string   `json:"branch_name"`
-	OrderReference *string   `json:"order_reference"`
+	ID             int64              `json:"id"`
+	Kind           string             `json:"kind"`
+	VendorID       uuid.UUID          `json:"vendor_id"`
+	Detail         []byte             `json:"detail"`
+	Attempts       int32              `json:"attempts"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	VendorName     string             `json:"vendor_name"`
+	BranchName     *string            `json:"branch_name"`
+	OrderReference *string            `json:"order_reference"`
 }
 
 // Locked until the claiming transaction ends; other instances skip them.
@@ -115,6 +116,7 @@ func (q *Queries) ClaimDuePaymentAlerts(ctx context.Context) ([]ClaimDuePaymentA
 			&i.VendorID,
 			&i.Detail,
 			&i.Attempts,
+			&i.CreatedAt,
 			&i.VendorName,
 			&i.BranchName,
 			&i.OrderReference,
@@ -754,6 +756,32 @@ func (q *Queries) InsertPaymentJobAlert(ctx context.Context, arg InsertPaymentJo
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertPaymentKeyAlert = `-- name: InsertPaymentKeyAlert :exec
+INSERT INTO payment_alerts (kind, vendor_id, account_id, detail)
+VALUES ($1, $2, $3,
+    jsonb_build_object('by', (SELECT u.name || ' (' || u.email || ')'
+        FROM vendor_users u WHERE u.id = $4)))
+`
+
+type InsertPaymentKeyAlertParams struct {
+	Kind      string      `json:"kind"`
+	VendorID  uuid.UUID   `json:"vendor_id"`
+	AccountID pgtype.UUID `json:"account_id"`
+	UserID    pgtype.UUID `json:"user_id"`
+}
+
+// MV-92: a payment key was connected, changed or removed. Same transaction
+// as the change, then NotifyOutbox. "by" is the portal user, or null.
+func (q *Queries) InsertPaymentKeyAlert(ctx context.Context, arg InsertPaymentKeyAlertParams) error {
+	_, err := q.db.Exec(ctx, insertPaymentKeyAlert,
+		arg.Kind,
+		arg.VendorID,
+		arg.AccountID,
+		arg.UserID,
+	)
+	return err
 }
 
 const insertPaymentRefund = `-- name: InsertPaymentRefund :execrows
@@ -2010,12 +2038,18 @@ func (q *Queries) MarkVendorPaymentAccountInvalid(ctx context.Context, arg MarkV
 	return result.RowsAffected(), nil
 }
 
-const retireVendorPaymentAccounts = `-- name: RetireVendorPaymentAccounts :execrows
-UPDATE vendor_payment_accounts
-SET status = 'disabled'
-WHERE vendor_id = $1
-  AND status IN ('active', 'invalid')
-  AND id IS DISTINCT FROM $2::uuid
+const retireVendorPaymentAccounts = `-- name: RetireVendorPaymentAccounts :one
+WITH retired AS (
+    UPDATE vendor_payment_accounts a
+    SET status = 'disabled'
+    FROM vendor_payment_accounts old
+    WHERE old.id = a.id
+      AND a.vendor_id = $1
+      AND a.status IN ('active', 'invalid')
+      AND a.id IS DISTINCT FROM $2::uuid
+    RETURNING old.status
+)
+SELECT count(*) FILTER (WHERE status = 'active') AS active_retired FROM retired
 `
 
 type RetireVendorPaymentAccountsParams struct {
@@ -2026,12 +2060,14 @@ type RetireVendorPaymentAccountsParams struct {
 // Step 5a, same transaction as ActivateVendorPaymentAccount (and the whole
 // of DELETE /v1/vendor/payments with keep_id = NULL): the current account
 // stops taking new checkouts. Its held payments still finish with its keys.
+// Returns how many of them were 'active' (MV-92: only a working key counts
+// as changed or removed; an 'invalid' row may be a failed connect). The
+// self-join reads the status from before the update.
 func (q *Queries) RetireVendorPaymentAccounts(ctx context.Context, arg RetireVendorPaymentAccountsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, retireVendorPaymentAccounts, arg.VendorID, arg.KeepID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	row := q.db.QueryRow(ctx, retireVendorPaymentAccounts, arg.VendorID, arg.KeepID)
+	var active_retired int64
+	err := row.Scan(&active_retired)
+	return active_retired, err
 }
 
 const setPaymentRef = `-- name: SetPaymentRef :execrows

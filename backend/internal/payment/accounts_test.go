@@ -158,3 +158,92 @@ func TestConnectAccountSaves(t *testing.T) {
 		})
 	}
 }
+
+// MV-92: connect, change and remove each save one alert, saying who did it.
+// Only a working ('active') key counts as changed or removed: a row left
+// 'invalid' by a failed connect doesn't.
+func TestPaymentKeyAlerts(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping integration test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+	q := db.New(pool)
+
+	suffix := strings.ToLower(uuid.NewString()[:8])
+	vendor, err := q.CreateVendor(ctx, db.CreateVendorParams{Slug: "test-keyalert-" + suffix, Name: "Key Alert Test"})
+	if err != nil {
+		t.Fatalf("create vendor: %v", err)
+	}
+	owner, err := q.CreateVendorUser(ctx, db.CreateVendorUserParams{
+		VendorID: vendor.ID, Email: "owner-" + suffix + "@test.example", Name: "Ann Owner", Role: "owner",
+	})
+	if err != nil {
+		t.Fatalf("create owner: %v", err)
+	}
+	svc := testService(t, pool, "development")
+
+	// alerts lists this vendor's alerts as "kind by", oldest first.
+	alerts := func() []string {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT kind || ' ' || coalesce(detail->>'by', '-')
+			FROM payment_alerts WHERE vendor_id = $1 ORDER BY id`, vendor.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var got []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, s)
+		}
+		return got
+	}
+	connect := func(key string) {
+		t.Helper()
+		if _, err := svc.ConnectAccount(ctx, payment.ConnectInput{
+			VendorID: vendor.ID, UserID: owner.ID, Provider: "fake", SecretKey: key,
+		}); err != nil {
+			t.Fatalf("ConnectAccount: %v", err)
+		}
+	}
+
+	// failedConnect leaves the row a connect that failed halfway leaves.
+	failedConnect := func() {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO vendor_payment_accounts
+			(vendor_id, provider, live, secret_key_enc, secret_key_last4, status, last_error)
+			VALUES ($1, 'fake', false, '\x00', 'fail', 'invalid', 'Try again.')`, vendor.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	disconnect := func(user uuid.UUID) {
+		t.Helper()
+		if err := svc.DisconnectAccount(ctx, vendor.ID, user); err != nil {
+			t.Fatalf("DisconnectAccount: %v", err)
+		}
+	}
+
+	by := "Ann Owner (" + owner.Email + ")"
+	failedConnect()
+	connect("fake_sk_test_first1234") // the failed try doesn't make this a change
+	connect("fake_sk_test_second567")
+	disconnect(owner.ID)
+	disconnect(uuid.Nil) // nothing left to remove
+	failedConnect()
+	disconnect(uuid.Nil) // only a failed connect to remove
+
+	want := []string{"key_connected " + by, "key_changed " + by, "key_removed " + by}
+	got := alerts()
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("alerts = %q, want %q", got, want)
+	}
+}

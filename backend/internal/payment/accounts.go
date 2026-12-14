@@ -170,7 +170,7 @@ func (s *Service) ConnectAccount(ctx context.Context, in ConnectInput) (Account,
 	}
 
 	// Step 7: make it the vendor's one active account.
-	row, err := s.activateAccount(ctx, in.VendorID, accountID)
+	row, err := s.activateAccount(ctx, in.VendorID, accountID, in.UserID)
 	if isUniqueViolation(err, "vendor_payment_accounts_one_active_idx") {
 		return Account{}, undo("activate", ErrConnectConflict)
 	}
@@ -199,10 +199,41 @@ func (s *Service) CurrentAccount(ctx context.Context, vendorID uuid.UUID) (*Acco
 // DisconnectAccount turns card checkout off for the vendor. Payments
 // already held still finish: they use the account stored on the payment,
 // and a disabled account's webhook keeps working. Deleting that webhook
-// later is the cleanup job's.
-func (s *Service) DisconnectAccount(ctx context.Context, vendorID uuid.UUID) error {
-	_, err := s.queries.RetireVendorPaymentAccounts(ctx, db.RetireVendorPaymentAccountsParams{VendorID: vendorID})
-	return err
+// later is the cleanup job's. If a working key was removed, the owners and
+// admins are told (MV-92), in the same transaction.
+func (s *Service) DisconnectAccount(ctx context.Context, vendorID, userID uuid.UUID) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.queries.WithTx(tx)
+
+	n, err := q.RetireVendorPaymentAccounts(ctx, db.RetireVendorPaymentAccountsParams{VendorID: vendorID})
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		if err := queueKeyAlert(ctx, q, "key_removed", vendorID, uuid.Nil, userID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// queueKeyAlert saves a key_connected, key_changed or key_removed alert in
+// the caller's transaction and wakes the notification worker on commit.
+// accountID or userID may be uuid.Nil (no account kept, not a portal user).
+func queueKeyAlert(ctx context.Context, q *db.Queries, kind string, vendorID, accountID, userID uuid.UUID) error {
+	if err := q.InsertPaymentKeyAlert(ctx, db.InsertPaymentKeyAlertParams{
+		Kind:      kind,
+		VendorID:  vendorID,
+		AccountID: pgtype.UUID{Bytes: accountID, Valid: accountID != uuid.Nil},
+		UserID:    pgtype.UUID{Bytes: userID, Valid: userID != uuid.Nil},
+	}); err != nil {
+		return fmt.Errorf("queue %s alert: %w", kind, err)
+	}
+	return q.NotifyOutbox(ctx)
 }
 
 func accountFromRow(row db.GetCurrentVendorPaymentAccountRow) Account {
@@ -224,10 +255,11 @@ func accountFromRow(row db.GetCurrentVendorPaymentAccountRow) Account {
 }
 
 // activateAccount retires the vendor's current account and activates the
-// new one in one transaction, so card never goes off in between. It's
+// new one in one transaction, so card never goes off in between. The
+// key_connected or key_changed alert (MV-92) is saved in it too. It's
 // rolled back before returning, so the caller's cleanup isn't blocked by
 // this transaction's row locks.
-func (s *Service) activateAccount(ctx context.Context, vendorID, accountID uuid.UUID) (db.ActivateVendorPaymentAccountRow, error) {
+func (s *Service) activateAccount(ctx context.Context, vendorID, accountID, userID uuid.UUID) (db.ActivateVendorPaymentAccountRow, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return db.ActivateVendorPaymentAccountRow{}, err
@@ -235,9 +267,10 @@ func (s *Service) activateAccount(ctx context.Context, vendorID, accountID uuid.
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.queries.WithTx(tx)
 
-	if _, err := q.RetireVendorPaymentAccounts(ctx, db.RetireVendorPaymentAccountsParams{
+	retired, err := q.RetireVendorPaymentAccounts(ctx, db.RetireVendorPaymentAccountsParams{
 		VendorID: vendorID, KeepID: pgtype.UUID{Bytes: accountID, Valid: true},
-	}); err != nil {
+	})
+	if err != nil {
 		return db.ActivateVendorPaymentAccountRow{}, err
 	}
 	row, err := q.ActivateVendorPaymentAccount(ctx, accountID)
@@ -245,6 +278,14 @@ func (s *Service) activateAccount(ctx context.Context, vendorID, accountID uuid.
 		return row, errors.New("account is no longer connecting")
 	}
 	if err != nil {
+		return row, err
+	}
+	// A working key was replaced: that's a change.
+	kind := "key_connected"
+	if retired > 0 {
+		kind = "key_changed"
+	}
+	if err := queueKeyAlert(ctx, q, kind, vendorID, accountID, userID); err != nil {
 		return row, err
 	}
 	return row, tx.Commit(ctx)
