@@ -2038,12 +2038,18 @@ func (q *Queries) MarkVendorPaymentAccountInvalid(ctx context.Context, arg MarkV
 	return result.RowsAffected(), nil
 }
 
-const retireVendorPaymentAccounts = `-- name: RetireVendorPaymentAccounts :execrows
-UPDATE vendor_payment_accounts
-SET status = 'disabled'
-WHERE vendor_id = $1
-  AND status IN ('active', 'invalid')
-  AND id IS DISTINCT FROM $2::uuid
+const retireVendorPaymentAccounts = `-- name: RetireVendorPaymentAccounts :one
+WITH retired AS (
+    UPDATE vendor_payment_accounts a
+    SET status = 'disabled'
+    FROM vendor_payment_accounts old
+    WHERE old.id = a.id
+      AND a.vendor_id = $1
+      AND a.status IN ('active', 'invalid')
+      AND a.id IS DISTINCT FROM $2::uuid
+    RETURNING old.status
+)
+SELECT count(*) FILTER (WHERE status = 'active') AS active_retired FROM retired
 `
 
 type RetireVendorPaymentAccountsParams struct {
@@ -2054,12 +2060,14 @@ type RetireVendorPaymentAccountsParams struct {
 // Step 5a, same transaction as ActivateVendorPaymentAccount (and the whole
 // of DELETE /v1/vendor/payments with keep_id = NULL): the current account
 // stops taking new checkouts. Its held payments still finish with its keys.
+// Returns how many of them were 'active' (MV-92: only a working key counts
+// as changed or removed; an 'invalid' row may be a failed connect). The
+// self-join reads the status from before the update.
 func (q *Queries) RetireVendorPaymentAccounts(ctx context.Context, arg RetireVendorPaymentAccountsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, retireVendorPaymentAccounts, arg.VendorID, arg.KeepID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	row := q.db.QueryRow(ctx, retireVendorPaymentAccounts, arg.VendorID, arg.KeepID)
+	var active_retired int64
+	err := row.Scan(&active_retired)
+	return active_retired, err
 }
 
 const setPaymentRef = `-- name: SetPaymentRef :execrows

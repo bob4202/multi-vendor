@@ -160,7 +160,8 @@ func TestConnectAccountSaves(t *testing.T) {
 }
 
 // MV-92: connect, change and remove each save one alert, saying who did it.
-// Removing when nothing is connected saves none.
+// Only a working ('active') key counts as changed or removed: a row left
+// 'invalid' by a failed connect doesn't.
 func TestPaymentKeyAlerts(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -215,16 +216,30 @@ func TestPaymentKeyAlerts(t *testing.T) {
 		}
 	}
 
+	// failedConnect leaves the row a connect that failed halfway leaves.
+	failedConnect := func() {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO vendor_payment_accounts
+			(vendor_id, provider, live, secret_key_enc, secret_key_last4, status, last_error)
+			VALUES ($1, 'fake', false, '\x00', 'fail', 'invalid', 'Try again.')`, vendor.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	disconnect := func(user uuid.UUID) {
+		t.Helper()
+		if err := svc.DisconnectAccount(ctx, vendor.ID, user); err != nil {
+			t.Fatalf("DisconnectAccount: %v", err)
+		}
+	}
+
 	by := "Ann Owner (" + owner.Email + ")"
-	connect("fake_sk_test_first1234")
+	failedConnect()
+	connect("fake_sk_test_first1234") // the failed try doesn't make this a change
 	connect("fake_sk_test_second567")
-	if err := svc.DisconnectAccount(ctx, vendor.ID, owner.ID); err != nil {
-		t.Fatalf("DisconnectAccount: %v", err)
-	}
-	// Nothing left to remove: no second key_removed.
-	if err := svc.DisconnectAccount(ctx, vendor.ID, uuid.Nil); err != nil {
-		t.Fatalf("DisconnectAccount again: %v", err)
-	}
+	disconnect(owner.ID)
+	disconnect(uuid.Nil) // nothing left to remove
+	failedConnect()
+	disconnect(uuid.Nil) // only a failed connect to remove
 
 	want := []string{"key_connected " + by, "key_changed " + by, "key_removed " + by}
 	got := alerts()

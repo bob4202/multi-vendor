@@ -25,15 +25,24 @@ SET webhook_id = sqlc.arg(webhook_id),
 WHERE id = sqlc.arg(id)
   AND status = 'connecting';
 
--- name: RetireVendorPaymentAccounts :execrows
+-- name: RetireVendorPaymentAccounts :one
 -- Step 5a, same transaction as ActivateVendorPaymentAccount (and the whole
 -- of DELETE /v1/vendor/payments with keep_id = NULL): the current account
 -- stops taking new checkouts. Its held payments still finish with its keys.
-UPDATE vendor_payment_accounts
-SET status = 'disabled'
-WHERE vendor_id = sqlc.arg(vendor_id)
-  AND status IN ('active', 'invalid')
-  AND id IS DISTINCT FROM sqlc.narg(keep_id)::uuid;
+-- Returns how many of them were 'active' (MV-92: only a working key counts
+-- as changed or removed; an 'invalid' row may be a failed connect). The
+-- self-join reads the status from before the update.
+WITH retired AS (
+    UPDATE vendor_payment_accounts a
+    SET status = 'disabled'
+    FROM vendor_payment_accounts old
+    WHERE old.id = a.id
+      AND a.vendor_id = sqlc.arg(vendor_id)
+      AND a.status IN ('active', 'invalid')
+      AND a.id IS DISTINCT FROM sqlc.narg(keep_id)::uuid
+    RETURNING old.status
+)
+SELECT count(*) FILTER (WHERE status = 'active') AS active_retired FROM retired;
 
 -- name: ActivateVendorPaymentAccount :one
 -- Step 5b. No row = it wasn't 'connecting' or has no webhook yet.

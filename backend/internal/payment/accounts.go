@@ -199,8 +199,8 @@ func (s *Service) CurrentAccount(ctx context.Context, vendorID uuid.UUID) (*Acco
 // DisconnectAccount turns card checkout off for the vendor. Payments
 // already held still finish: they use the account stored on the payment,
 // and a disabled account's webhook keeps working. Deleting that webhook
-// later is the cleanup job's. If a key was removed, the owners and admins
-// are told (MV-92), in the same transaction.
+// later is the cleanup job's. If a working key was removed, the owners and
+// admins are told (MV-92), in the same transaction.
 func (s *Service) DisconnectAccount(ctx context.Context, vendorID, userID uuid.UUID) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -280,7 +280,7 @@ func (s *Service) activateAccount(ctx context.Context, vendorID, accountID, user
 	if err != nil {
 		return row, err
 	}
-	// An earlier key (active or invalid) was replaced: that's a change.
+	// A working key was replaced: that's a change.
 	kind := "key_connected"
 	if retired > 0 {
 		kind = "key_changed"
