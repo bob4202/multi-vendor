@@ -87,7 +87,7 @@ func (s *Server) handleVendorConnectPayments(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handleVendorDisconnectPayments(w http.ResponseWriter, r *http.Request) {
 	p := principalFromContext(r.Context())
-	if err := s.payments.DisconnectAccount(r.Context(), p.Vendor.ID); err != nil {
+	if err := s.payments.DisconnectAccount(r.Context(), p.Vendor.ID, p.User.ID); err != nil {
 		s.internalError(w, r, err)
 		return
 	}

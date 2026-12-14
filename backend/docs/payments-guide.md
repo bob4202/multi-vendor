@@ -613,6 +613,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 - [ ] B24 Update terms (`TERMS_VERSION`): the shop, not the platform, takes the payment; card holds, captures and refunds
 - [ ] F7 Docs: contract in `api.md`, README roadmap
 - [x] B25 Alerts for failed `payment_jobs`, `capture_failed` and `invalid` accounts (MV-5): the change and a `payment_alerts` row are saved in one transaction, then the notification worker emails every platform admin and the vendor's owners at once, with retries
+- [x] PAY-34 Tell the owners when the payment key is connected, changed or removed (MV-92): a `key_connected` / `key_changed` / `key_removed` alert in the same transaction, with who did it; same worker and recipients as B25
 
 ### Later
 

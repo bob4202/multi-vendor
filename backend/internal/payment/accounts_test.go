@@ -158,3 +158,77 @@ func TestConnectAccountSaves(t *testing.T) {
 		})
 	}
 }
+
+// MV-92: connect, change and remove each save one alert, saying who did it.
+// Removing when nothing is connected saves none.
+func TestPaymentKeyAlerts(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping integration test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+	q := db.New(pool)
+
+	suffix := strings.ToLower(uuid.NewString()[:8])
+	vendor, err := q.CreateVendor(ctx, db.CreateVendorParams{Slug: "test-keyalert-" + suffix, Name: "Key Alert Test"})
+	if err != nil {
+		t.Fatalf("create vendor: %v", err)
+	}
+	owner, err := q.CreateVendorUser(ctx, db.CreateVendorUserParams{
+		VendorID: vendor.ID, Email: "owner-" + suffix + "@test.example", Name: "Ann Owner", Role: "owner",
+	})
+	if err != nil {
+		t.Fatalf("create owner: %v", err)
+	}
+	svc := testService(t, pool, "development")
+
+	// alerts lists this vendor's alerts as "kind by", oldest first.
+	alerts := func() []string {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT kind || ' ' || coalesce(detail->>'by', '-')
+			FROM payment_alerts WHERE vendor_id = $1 ORDER BY id`, vendor.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var got []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, s)
+		}
+		return got
+	}
+	connect := func(key string) {
+		t.Helper()
+		if _, err := svc.ConnectAccount(ctx, payment.ConnectInput{
+			VendorID: vendor.ID, UserID: owner.ID, Provider: "fake", SecretKey: key,
+		}); err != nil {
+			t.Fatalf("ConnectAccount: %v", err)
+		}
+	}
+
+	by := "Ann Owner (" + owner.Email + ")"
+	connect("fake_sk_test_first1234")
+	connect("fake_sk_test_second567")
+	if err := svc.DisconnectAccount(ctx, vendor.ID, owner.ID); err != nil {
+		t.Fatalf("DisconnectAccount: %v", err)
+	}
+	// Nothing left to remove: no second key_removed.
+	if err := svc.DisconnectAccount(ctx, vendor.ID, uuid.Nil); err != nil {
+		t.Fatalf("DisconnectAccount again: %v", err)
+	}
+
+	want := []string{"key_connected " + by, "key_changed " + by, "key_removed " + by}
+	got := alerts()
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("alerts = %q, want %q", got, want)
+	}
+}

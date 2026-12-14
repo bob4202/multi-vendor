@@ -75,7 +75,7 @@ func (q *Queries) CancelQueuedPaymentJobs(ctx context.Context, arg CancelQueuedP
 }
 
 const claimDuePaymentAlerts = `-- name: ClaimDuePaymentAlerts :many
-SELECT al.id, al.kind, al.vendor_id, al.detail, al.attempts,
+SELECT al.id, al.kind, al.vendor_id, al.detail, al.attempts, al.created_at,
     v.name AS vendor_name, b.name AS branch_name, o.reference AS order_reference
 FROM payment_alerts al
 JOIN vendors v ON v.id = al.vendor_id
@@ -89,14 +89,15 @@ FOR UPDATE OF al SKIP LOCKED
 `
 
 type ClaimDuePaymentAlertsRow struct {
-	ID             int64     `json:"id"`
-	Kind           string    `json:"kind"`
-	VendorID       uuid.UUID `json:"vendor_id"`
-	Detail         []byte    `json:"detail"`
-	Attempts       int32     `json:"attempts"`
-	VendorName     string    `json:"vendor_name"`
-	BranchName     *string   `json:"branch_name"`
-	OrderReference *string   `json:"order_reference"`
+	ID             int64              `json:"id"`
+	Kind           string             `json:"kind"`
+	VendorID       uuid.UUID          `json:"vendor_id"`
+	Detail         []byte             `json:"detail"`
+	Attempts       int32              `json:"attempts"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	VendorName     string             `json:"vendor_name"`
+	BranchName     *string            `json:"branch_name"`
+	OrderReference *string            `json:"order_reference"`
 }
 
 // Locked until the claiming transaction ends; other instances skip them.
@@ -115,6 +116,7 @@ func (q *Queries) ClaimDuePaymentAlerts(ctx context.Context) ([]ClaimDuePaymentA
 			&i.VendorID,
 			&i.Detail,
 			&i.Attempts,
+			&i.CreatedAt,
 			&i.VendorName,
 			&i.BranchName,
 			&i.OrderReference,
@@ -754,6 +756,32 @@ func (q *Queries) InsertPaymentJobAlert(ctx context.Context, arg InsertPaymentJo
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertPaymentKeyAlert = `-- name: InsertPaymentKeyAlert :exec
+INSERT INTO payment_alerts (kind, vendor_id, account_id, detail)
+VALUES ($1, $2, $3,
+    jsonb_build_object('by', (SELECT u.name || ' (' || u.email || ')'
+        FROM vendor_users u WHERE u.id = $4)))
+`
+
+type InsertPaymentKeyAlertParams struct {
+	Kind      string      `json:"kind"`
+	VendorID  uuid.UUID   `json:"vendor_id"`
+	AccountID pgtype.UUID `json:"account_id"`
+	UserID    pgtype.UUID `json:"user_id"`
+}
+
+// MV-92: a payment key was connected, changed or removed. Same transaction
+// as the change, then NotifyOutbox. "by" is the portal user, or null.
+func (q *Queries) InsertPaymentKeyAlert(ctx context.Context, arg InsertPaymentKeyAlertParams) error {
+	_, err := q.db.Exec(ctx, insertPaymentKeyAlert,
+		arg.Kind,
+		arg.VendorID,
+		arg.AccountID,
+		arg.UserID,
+	)
+	return err
 }
 
 const insertPaymentRefund = `-- name: InsertPaymentRefund :execrows

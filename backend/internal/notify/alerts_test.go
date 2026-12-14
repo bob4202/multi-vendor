@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ecommerce/backend/internal/db"
@@ -65,6 +67,12 @@ func TestComposeAlertSubjects(t *testing.T) {
 			"Payment problem: couldn't release the card hold for order TH-10234 (Shop – Leeds)"},
 		{db.ClaimDuePaymentAlertsRow{Kind: "account_invalid", VendorName: "Shop", Detail: []byte(`{"message":"key revoked"}`)},
 			"Payment problem: card payments are off for Shop"},
+		{db.ClaimDuePaymentAlertsRow{Kind: "key_connected", VendorName: "Shop", Detail: []byte(`{"by":"Ann (ann@shop.example)"}`)},
+			"Payment key connected for Shop"},
+		{db.ClaimDuePaymentAlertsRow{Kind: "key_changed", VendorName: "Shop", Detail: []byte(`{"by":"Ann (ann@shop.example)"}`)},
+			"Payment key changed for Shop"},
+		{db.ClaimDuePaymentAlertsRow{Kind: "key_removed", VendorName: "Shop", Detail: []byte(`{"by":null}`)},
+			"Payment key removed for Shop"},
 	}
 	for _, tt := range tests {
 		m := composeAlert(tt.row)
@@ -75,6 +83,22 @@ func TestComposeAlertSubjects(t *testing.T) {
 			t.Errorf("%s: text has no next step: %q", tt.row.Kind, m.Text)
 		}
 	}
+	// MV-92: a key alert says who and when; a problem alert doesn't.
+	at := pgtype.Timestamptz{Time: time.Date(2026, 7, 1, 13, 5, 0, 0, time.UTC), Valid: true}
+	key := composeAlert(db.ClaimDuePaymentAlertsRow{Kind: "key_changed", VendorName: "Shop", CreatedAt: at,
+		Detail: []byte(`{"by":"Ann (ann@shop.example)"}`)})
+	for _, want := range []string{"By: Ann (ann@shop.example)", "When: Wed 1 Jul 2026, 14:05 BST", "If this wasn't you, contact us"} {
+		if !strings.Contains(key.Text, want) {
+			t.Errorf("key alert text has no %q: %q", want, key.Text)
+		}
+	}
+	if m := composeAlert(db.ClaimDuePaymentAlertsRow{Kind: "key_removed", VendorName: "Shop", Detail: []byte(`{"by":null}`)}); !strings.Contains(m.Text, "By: not a portal user") {
+		t.Errorf("key alert with no user: %q", m.Text)
+	}
+	if strings.Contains(composeAlert(tests[0].row).Text, "By: ") {
+		t.Error("a problem alert says who did it")
+	}
+
 	m := composeAlert(db.ClaimDuePaymentAlertsRow{Kind: "account_invalid", VendorName: "<b>Shop</b>", Detail: []byte(`{}`)})
 	if strings.Contains(m.HTML, "<b>") {
 		t.Errorf("HTML not escaped: %s", m.HTML)

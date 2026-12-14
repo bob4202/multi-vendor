@@ -80,7 +80,17 @@ type alertDetail struct {
 	Message string `json:"message"`
 	Amount  *int64 `json:"amount"`
 	JobKind string `json:"job_kind"`
+	By      string `json:"by"` // key alerts: "Name (email)" of the portal user
 }
+
+// alertLocation is the time zone key alerts are written in: a payment key
+// belongs to the vendor, not one branch, so there's no branch time zone.
+var alertLocation = func() *time.Location {
+	if l, err := time.LoadLocation("Europe/London"); err == nil {
+		return l
+	}
+	return time.UTC
+}()
 
 // composeAlert writes what went wrong, where, and what to do about it.
 func composeAlert(row db.ClaimDuePaymentAlertsRow) mail.Message {
@@ -114,6 +124,18 @@ func composeAlert(row db.ClaimDuePaymentAlertsRow) mail.Message {
 		subject = fmt.Sprintf("Payment problem: refund of %s failed for order %s (%s)", amount, ref, place)
 		what = fmt.Sprintf("We couldn't refund %s to the customer for order %s, and stopped trying.", amount, ref)
 		todo = "The customer hasn't had this money back. Check the payment in the payment provider's dashboard, then refund it there or try again from the order page in the vendor portal."
+	case row.Kind == "key_connected":
+		subject = "Payment key connected for " + row.VendorName
+		what = fmt.Sprintf("A payment key was connected for %s in the vendor portal.", row.VendorName)
+		todo = "If this wasn't you, contact us, and revoke the key in the payment provider's dashboard."
+	case row.Kind == "key_changed":
+		subject = "Payment key changed for " + row.VendorName
+		what = fmt.Sprintf("The payment key for %s was changed in the vendor portal.", row.VendorName)
+		todo = "If this wasn't you, contact us, and revoke the new key in the payment provider's dashboard."
+	case row.Kind == "key_removed":
+		subject = "Payment key removed for " + row.VendorName
+		what = fmt.Sprintf("The payment key for %s was removed in the vendor portal, so card payments are off.", row.VendorName)
+		todo = "If this wasn't you, contact us. If it was, connect a new key on the Payments page soon: no branch can take card orders until then."
 	default: // void
 		subject = fmt.Sprintf("Payment problem: couldn't release the card hold for order %s (%s)", ref, place)
 		what = fmt.Sprintf("We couldn't release the hold on the customer's card for order %s, and stopped trying.", ref)
@@ -121,6 +143,14 @@ func composeAlert(row db.ClaimDuePaymentAlertsRow) mail.Message {
 	}
 
 	lines := []string{what, "Shop: " + row.VendorName}
+	if strings.HasPrefix(row.Kind, "key_") {
+		by := d.By
+		if by == "" {
+			by = "not a portal user"
+		}
+		lines = append(lines, "By: "+by,
+			"When: "+row.CreatedAt.Time.In(alertLocation).Format("Mon 2 Jan 2006, 15:04 MST"))
+	}
 	if row.BranchName != nil {
 		lines = append(lines, "Branch: "+*row.BranchName)
 	}

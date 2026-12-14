@@ -337,7 +337,7 @@ PUT    /v1/vendor/payments     (manage_payments: owner only)
 DELETE /v1/vendor/payments     (manage_payments: owner only)
   → 204; card checkout turns off. Payments already held still finish on the old account.
 ```
-Connecting a new key disables the previous account; orders already paid keep using the account they were paid with. If connecting fails after the key was checked, the account is shown with `status: "invalid"` and a `last_error` the owner can read.
+Connecting a new key disables the previous account; orders already paid keep using the account they were paid with. Every connect, change (a connect that replaces a key) and removal emails the vendor's owners and the platform admins: what changed, who did it and when, and "If this wasn't you, contact us". A DELETE with no key connected sends nothing. If connecting fails after the key was checked, the account is shown with `status: "invalid"` and a `last_error` the owner can read.
 
 **After a failed charge** (`ready` + payment `capture_failed`), `next_statuses` has no `completed` / `out_for_delivery` and adds `cancelled` (`no_show` stays for collection). The shop can:
 
