@@ -99,7 +99,7 @@ func (s *Service) markAccountInvalid(ctx context.Context, accountID uuid.UUID, c
 	defer tx.Rollback(ctx) // no-op after Commit
 	q := s.queries.WithTx(tx)
 
-	msg := "Stripe rejected the key (revoked, rolled or missing a permission). Connect a new key."
+	msg := "Stripe refused access to your account. Reconnect Stripe to turn card payments back on."
 	changed, err := q.MarkVendorPaymentAccountInvalid(ctx, db.MarkVendorPaymentAccountInvalidParams{
 		ID:        accountID,
 		LastError: &msg,

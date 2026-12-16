@@ -516,6 +516,7 @@ The pasted-key method below still works until it is removed in Connect 5 (MV-100
 2. Look for the vendor's Connect row. `active`: 409, nothing to do. `connecting` or `invalid`: reuse its Stripe account.
 3. None, or only `disabled` ones: reuse the old Stripe account if there is one, else create a Standard account with the idempotency key `connect-account-{vendor_id}`. Insert a `connecting` row and commit.
 4. Create an Account Link to `{PORTAL_BASE_URL}/vendor/payments/stripe/return` (or `/refresh` when it expires). The paths are fixed in code, never taken from the request.
+5. If Stripe answers `account_invalid`, the shop disconnected us in Stripe and that account is gone for good. Turn its rows off (`DisableLostConnectAccount`), create a new account with the key `connect-account-{vendor_id}-{lost acct}` (the plain key would get the lost account back for 24 hours), and make the link for that.
 
 Step 3 calls Stripe while the lock is held. That breaks the "no provider call in a transaction" rule on purpose: an advisory lock holds no rows, and making an account is not a charge. If the commit fails after Stripe made the account, the retry sends the same idempotency key and gets the same account back.
 

@@ -15,7 +15,10 @@ import (
 
 // recorder stands in for Stripe's servers: it keeps the account each
 // request was sent for and answers with an empty object.
-type recorder struct{ accounts []string }
+type recorder struct {
+	accounts []string
+	fail     error // returned by every call when set
+}
 
 func (r *recorder) note(p *stripeapi.Params) {
 	acct := "" // "" = sent as the platform itself
@@ -27,7 +30,7 @@ func (r *recorder) note(p *stripeapi.Params) {
 
 func (r *recorder) Call(_, _, _ string, params stripeapi.ParamsContainer, _ stripeapi.LastResponseSetter) error {
 	r.note(params.GetParams())
-	return nil
+	return r.fail
 }
 
 func (r *recorder) CallStreaming(_, _, _ string, params stripeapi.ParamsContainer, _ stripeapi.StreamingLastResponseSetter) error {
@@ -128,5 +131,25 @@ func TestConnectErrors(t *testing.T) {
 	got := connect.fail(opCapture, &stripeapi.Error{HTTPStatusCode: 400, Code: stripeapi.ErrorCodeChargeAlreadyCaptured})
 	if !errors.Is(got, payment.ErrAlreadyCaptured) {
 		t.Errorf("already captured on Connect = %v, want ErrAlreadyCaptured", got)
+	}
+}
+
+// A sign-up link for an account that disconnected us must say so, so
+// onboarding starts a new account instead of failing with 502 forever.
+func TestOnboardingLinkLostAccount(t *testing.T) {
+	for _, tt := range []struct {
+		err  *stripeapi.Error
+		lost bool
+	}{
+		{&stripeapi.Error{HTTPStatusCode: 403, Code: stripeapi.ErrorCodeAccountInvalid}, true},
+		{&stripeapi.Error{HTTPStatusCode: 500}, false},
+	} {
+		rec := &recorder{fail: tt.err}
+		all := &stripeapi.Backends{API: rec, Connect: rec, Uploads: rec, MeterEvents: rec}
+		o := &Onboarder{client: stripeapi.NewClient("sk_test_platform", stripeapi.WithBackends(all))}
+		_, _, err := o.OnboardingLink(context.Background(), "acct_gone", "https://p.test/r", "https://p.test/f")
+		if errors.Is(err, payment.ErrAccountLost) != tt.lost {
+			t.Errorf("HTTP %d %q: err = %v, want lost=%v", tt.err.HTTPStatusCode, tt.err.Code, err, tt.lost)
+		}
 	}
 }
