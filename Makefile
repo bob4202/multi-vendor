@@ -70,9 +70,11 @@ lint: ## Lint both apps
 typecheck: ## Typecheck the frontend
 	cd $(FRONTEND) && npm run typecheck
 
-TEST_DB := ecommerce_test
+# Two test runs at once each need their own: make test TEST_DB=ecommerce_test_2
+TEST_DB ?= ecommerce_test
 
 test: ## Run backend tests on a fresh test database (dev data is never touched)
+	@case "$(TEST_DB)" in *_test*) ;; *) echo "TEST_DB must contain _test, so a dev database is never wiped"; exit 1;; esac
 	$(COMPOSE) up -d --wait postgres >/dev/null
 	$(COMPOSE) exec -T postgres psql -q -U postgres -c "DROP DATABASE IF EXISTS $(TEST_DB) WITH (FORCE)" -c "CREATE DATABASE $(TEST_DB)"
 	cd $(BACKEND) && export DATABASE_URL="postgres://postgres:postgres@localhost:5432/$(TEST_DB)?sslmode=disable" && \
