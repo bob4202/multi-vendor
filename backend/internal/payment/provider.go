@@ -98,6 +98,9 @@ type Credentials struct {
 	SecretKey     string
 	WebhookSecret string
 	Live          bool
+	// ProviderAccountID is the shop's Stripe Connect account (acct_…).
+	// Empty = a pasted-key account, until Connect 5 (MV-100) removes those.
+	ProviderAccountID string
 }
 
 type Factory func(c Credentials) (Provider, error)

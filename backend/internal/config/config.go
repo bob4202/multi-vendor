@@ -56,6 +56,10 @@ type Config struct {
 	// each shop's webhook URL is built from PUBLIC_WEBHOOK_BASE_URL.
 	AppEnv               string
 	PublicWebhookBaseURL string
+
+	// The platform's Stripe Connect settings. Never logged or sent to the browser.
+	StripeSecretKey            string // STRIPE_SECRET_KEY: the platform's own Stripe key (Stripe Connect)
+	StripeConnectWebhookSecret string // STRIPE_CONNECT_WEBHOOK_SECRET: signs the one platform webhook (used from MV-99)
 }
 
 // SMTPConfig is where customer emails go out. Locally that's Mailpit
@@ -99,6 +103,9 @@ func Load() (Config, error) {
 
 		AppEnv:               os.Getenv("APP_ENV"),
 		PublicWebhookBaseURL: os.Getenv("PUBLIC_WEBHOOK_BASE_URL"),
+
+		StripeSecretKey:            strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY")),
+		StripeConnectWebhookSecret: strings.TrimSpace(os.Getenv("STRIPE_CONNECT_WEBHOOK_SECRET")),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -174,6 +181,17 @@ func Load() (Config, error) {
 		if p != "fake" && cfg.PublicWebhookBaseURL == "" {
 			return cfg, fmt.Errorf("PUBLIC_WEBHOOK_BASE_URL is required when PAYMENT_PROVIDERS includes %s", p)
 		}
+	}
+	if slices.Contains(cfg.PaymentProviders, "stripe") {
+		if cfg.StripeSecretKey == "" {
+			return cfg, fmt.Errorf("STRIPE_SECRET_KEY is required when PAYMENT_PROVIDERS includes stripe")
+		}
+		if cfg.StripeConnectWebhookSecret == "" {
+			return cfg, fmt.Errorf("STRIPE_CONNECT_WEBHOOK_SECRET is required when PAYMENT_PROVIDERS includes stripe")
+		}
+	}
+	if cfg.AppEnv == "production" && (strings.HasPrefix(cfg.StripeSecretKey, "sk_test_") || strings.HasPrefix(cfg.StripeSecretKey, "rk_test_")) {
+		return cfg, fmt.Errorf("STRIPE_SECRET_KEY is a test key; production needs a live key")
 	}
 	if (cfg.VAPIDPublicKey == "") != (cfg.VAPIDPrivateKey == "") {
 		return cfg, fmt.Errorf("set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither")

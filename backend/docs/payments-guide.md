@@ -500,6 +500,14 @@ Two writers report each refund: the refund job (after `provider.Refund` returns 
 4. If the order was already cancelled when `authorised` arrives (customer paid after the deadline), queue a `void` straight away.
 5. Return 200.
 
+### Stripe Connect settings (MV-11)
+
+We are moving from each shop pasting its own key to Stripe Connect (Standard accounts, direct charges: the shop stays the seller).
+The platform has one key (`STRIPE_SECRET_KEY`) and one webhook secret (`STRIPE_CONNECT_WEBHOOK_SECRET`).
+Both are checked at startup when `PAYMENT_PROVIDERS` includes stripe, and production refuses a test key.
+Each shop's Stripe account id (`acct_...`) is stored on its `vendor_payment_accounts` row (`provider_account_id`).
+The pasted-key method below still works until it is removed in Connect 5 (MV-100).
+
 ### Connecting a vendor's Stripe account
 
 What `PUT /v1/vendor/payments` does for Stripe:
