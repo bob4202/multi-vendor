@@ -322,10 +322,25 @@ POST /v1/vendor/branches/{id}/orders/{orderId}/payment/retry    (update_order_st
 
 ```
 GET    /v1/vendor/payments     (view_payments: owner, manager)
-  → 200 { "provider": "stripe", "live": true, "display_name": "Grocery Shop Ltd" | null,
-          "key_last4": "x9Qa", "status": "active" | "invalid", "last_error": null | "…",
+  → 200 { "provider": "stripe", "kind": "connect" | "key", "live": true,
+          "display_name": "Grocery Shop Ltd" | null,
+          "key_last4": "x9Qa" | null (null for Connect: there's no key),
+          "status": "connecting" | "active" | "invalid", "last_error": null | "…",
           "connected_at": "…" }
   → 200 null   card isn't set up (never connected, or disconnected)
+  "connecting" is only shown for a Connect account: Stripe sign-up started,
+  not finished. It turns "active" only when Stripe's event says the shop
+  can take payments, never because the owner came back from Stripe.
+POST   /v1/vendor/payments/stripe/onboarding   (manage_payments: owner only), no body
+  → 200 { "url": "https://connect.stripe.com/…", "expires_at": "…" }
+  Makes the vendor's Stripe account (Standard) if it has none, then a fresh,
+  single-use sign-up link. A second click, or a reconnect after DELETE,
+  reuses the same Stripe account. Stripe sends the owner back to
+  {PORTAL_BASE_URL}/vendor/payments/stripe/return, or
+  {PORTAL_BASE_URL}/vendor/payments/stripe/refresh when the link expired.
+  409 card payments are already set up with Stripe
+  502 Stripe didn't respond: try again
+  404 this server has no Stripe Connect
 PUT    /v1/vendor/payments     (manage_payments: owner only)
   { "provider": "stripe", "secret_key": "rk_live_…" }
   → 200 the account as above (status "active"). The key is never sent back.

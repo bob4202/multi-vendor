@@ -27,6 +27,7 @@ func TestLoadStripe(t *testing.T) {
 			t.Setenv("PUBLIC_WEBHOOK_BASE_URL", "https://example.test")
 			t.Setenv("STRIPE_SECRET_KEY", tt.key)
 			t.Setenv("STRIPE_CONNECT_WEBHOOK_SECRET", tt.secret)
+			t.Setenv("PORTAL_BASE_URL", "https://portal.example.test")
 
 			cfg, err := Load()
 			if tt.wantErr == "" {
@@ -45,5 +46,29 @@ func TestLoadStripe(t *testing.T) {
 				t.Fatalf("error leaks the key: %v", err)
 			}
 		})
+	}
+}
+
+func TestCheckPortalBaseURL(t *testing.T) {
+	tests := []struct {
+		raw, env string
+		ok       bool
+	}{
+		{"https://shop.example.com", "production", true},
+		{"https://shop.example.com/", "production", true},
+		{"http://localhost:3000", "development", true},
+		{"http://shop.example.com", "production", false},
+		{"", "development", false},
+		{"shop.example.com", "development", false},
+		{"javascript:alert(1)", "development", false},
+		{"https://shop.example.com/vendor", "development", false},
+		{"https://shop.example.com?next=evil", "development", false},
+		{"https://user@shop.example.com", "development", false},
+	}
+	for _, tt := range tests {
+		err := checkPortalBaseURL(tt.raw, tt.env)
+		if (err == nil) != tt.ok {
+			t.Errorf("checkPortalBaseURL(%q, %s) = %v, want ok=%v", tt.raw, tt.env, err, tt.ok)
+		}
 	}
 }

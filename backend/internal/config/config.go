@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -60,6 +61,9 @@ type Config struct {
 	// The platform's Stripe Connect settings. Never logged or sent to the browser.
 	StripeSecretKey            string // STRIPE_SECRET_KEY: the platform's own Stripe key (Stripe Connect)
 	StripeConnectWebhookSecret string // STRIPE_CONNECT_WEBHOOK_SECRET: signs the one platform webhook (used from MV-99)
+	// PORTAL_BASE_URL: where the vendor portal runs, e.g. https://shop.example.com.
+	// Stripe sends owners back there after its sign-up pages.
+	PortalBaseURL string
 }
 
 // SMTPConfig is where customer emails go out. Locally that's Mailpit
@@ -106,6 +110,7 @@ func Load() (Config, error) {
 
 		StripeSecretKey:            strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY")),
 		StripeConnectWebhookSecret: strings.TrimSpace(os.Getenv("STRIPE_CONNECT_WEBHOOK_SECRET")),
+		PortalBaseURL:              strings.TrimSuffix(strings.TrimSpace(os.Getenv("PORTAL_BASE_URL")), "/"),
 	}
 
 	if cfg.DatabaseURL == "" {
@@ -189,6 +194,9 @@ func Load() (Config, error) {
 		if cfg.StripeConnectWebhookSecret == "" {
 			return cfg, fmt.Errorf("STRIPE_CONNECT_WEBHOOK_SECRET is required when PAYMENT_PROVIDERS includes stripe")
 		}
+		if err := checkPortalBaseURL(cfg.PortalBaseURL, cfg.AppEnv); err != nil {
+			return cfg, err
+		}
 	}
 	if cfg.AppEnv == "production" && (strings.HasPrefix(cfg.StripeSecretKey, "sk_test_") || strings.HasPrefix(cfg.StripeSecretKey, "rk_test_")) {
 		return cfg, fmt.Errorf("STRIPE_SECRET_KEY is a test key; production needs a live key")
@@ -220,4 +228,18 @@ func getEnvDefault(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// checkPortalBaseURL: Stripe sends owners back to this address, so it must
+// be a plain site address (https in production), with no path or query.
+func checkPortalBaseURL(raw, appEnv string) error {
+	u, err := url.Parse(raw)
+	if raw == "" || err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return fmt.Errorf("PORTAL_BASE_URL must be the portal's address, e.g. https://shop.example.com, when PAYMENT_PROVIDERS includes stripe")
+	}
+	if appEnv == "production" && u.Scheme != "https" {
+		return fmt.Errorf("PORTAL_BASE_URL must use https in production")
+	}
+	return nil
 }

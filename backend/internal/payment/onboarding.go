@@ -1,0 +1,126 @@
+package payment
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"ecommerce/backend/internal/db"
+)
+
+// Onboarder signs shops up for Stripe Connect on the platform's own Stripe
+// account. Only Stripe does this; the interface lets tests stand in for it.
+type Onboarder interface {
+	// CreateAccount makes the shop's Stripe account. The same idemKey
+	// returns the same account, so a retry never makes a second one.
+	CreateAccount(ctx context.Context, idemKey string) (accountID string, live bool, err error)
+	// OnboardingLink is a single-use link to Stripe's sign-up pages.
+	OnboardingLink(ctx context.Context, accountID, returnURL, refreshURL string) (url string, expiresAt time.Time, err error)
+}
+
+// OnboardingLink is where the owner goes to finish Stripe's sign-up.
+type OnboardingLink struct {
+	URL       string
+	ExpiresAt time.Time
+}
+
+// Stripe sends the owner back to these portal pages. Fixed here, never
+// from the request, so they can't be pointed at another site.
+const (
+	stripeReturnPath  = "/vendor/payments/stripe/return"
+	stripeRefreshPath = "/vendor/payments/stripe/refresh"
+)
+
+// ErrOnboardingOff: this server has no Stripe Connect set up (answer 404).
+var ErrOnboardingOff = errors.New("stripe onboarding is not enabled")
+
+// ErrAlreadyConnected: the vendor's Stripe account already takes payments
+// (answer 409). Nothing to sign up for.
+var ErrAlreadyConnected = errors.New("stripe account already connected")
+
+// WithOnboarding turns on Stripe Connect sign-up. portalBaseURL is where
+// the vendor portal runs (PORTAL_BASE_URL).
+func (s *Service) WithOnboarding(o Onboarder, portalBaseURL string) *Service {
+	s.onboarder = o
+	s.portalBaseURL = strings.TrimSuffix(portalBaseURL, "/")
+	return s
+}
+
+// StartStripeOnboarding gives the owner a fresh Stripe sign-up link. It
+// makes the vendor's Stripe account first, only if the vendor has none.
+// Coming back from Stripe changes nothing here: the account turns active
+// only when Stripe's event says it can take payments (MV-99).
+func (s *Service) StartStripeOnboarding(ctx context.Context, vendorID, userID uuid.UUID) (OnboardingLink, error) {
+	if s.onboarder == nil || s.portalBaseURL == "" {
+		return OnboardingLink{}, ErrOnboardingOff
+	}
+	accountID, err := s.connectAccountFor(ctx, vendorID, userID)
+	if err != nil {
+		return OnboardingLink{}, err
+	}
+	url, expiresAt, err := s.onboarder.OnboardingLink(ctx, accountID,
+		s.portalBaseURL+stripeReturnPath, s.portalBaseURL+stripeRefreshPath)
+	if err != nil {
+		return OnboardingLink{}, fmt.Errorf("stripe onboarding: link: %w: %w", ErrProviderUnavailable, err)
+	}
+	return OnboardingLink{URL: url, ExpiresAt: expiresAt}, nil
+}
+
+// connectAccountFor returns the vendor's Stripe account id, making the
+// account and its 'connecting' row if needed. A per-vendor lock makes a
+// second click wait for the first and then reuse its account.
+//
+// This breaks the service's "no provider call in a transaction" rule on
+// purpose: the lock holds no rows, and making an account isn't a charge.
+// If the commit fails after Stripe made the account, the retry sends the
+// same idempotency key and gets the same account back.
+func (s *Service) connectAccountFor(ctx context.Context, vendorID, userID uuid.UUID) (string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.queries.WithTx(tx)
+
+	if err := q.LockVendorStripeOnboarding(ctx, vendorID); err != nil {
+		return "", fmt.Errorf("stripe onboarding: lock: %w", err)
+	}
+	existing, err := q.GetVendorConnectAccount(ctx, vendorID)
+	found := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("stripe onboarding: find account: %w", err)
+	}
+	switch {
+	case found && existing.Status == "active":
+		return "", ErrAlreadyConnected
+	case found && existing.Status != "disabled":
+		// Sign-up not finished, or Stripe turned it off: same account,
+		// new link.
+		return existing.ProviderAccountID, nil
+	}
+
+	// No unfinished account: reuse the one the owner turned off before,
+	// else ask Stripe for a new one.
+	accountID, live := existing.ProviderAccountID, existing.Live
+	if !found {
+		accountID, live, err = s.onboarder.CreateAccount(ctx, "connect-account-"+vendorID.String())
+		if err != nil {
+			return "", fmt.Errorf("stripe onboarding: create account: %w: %w", ErrProviderUnavailable, err)
+		}
+	}
+	if err := q.CreateVendorConnectAccount(ctx, db.CreateVendorConnectAccountParams{
+		VendorID:          vendorID,
+		Live:              live,
+		ProviderAccountID: &accountID,
+		CreatedBy:         pgtype.UUID{Bytes: userID, Valid: userID != uuid.Nil},
+	}); err != nil {
+		return "", fmt.Errorf("stripe onboarding: save account: %w", err)
+	}
+	return accountID, tx.Commit(ctx)
+}

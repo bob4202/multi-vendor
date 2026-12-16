@@ -508,6 +508,19 @@ Both are checked at startup when `PAYMENT_PROVIDERS` includes stripe, and produc
 Each shop's Stripe account id (`acct_...`) is stored on its `vendor_payment_accounts` row (`provider_account_id`).
 The pasted-key method below still works until it is removed in Connect 5 (MV-100).
 
+### Stripe Connect sign-up (MV-97)
+
+`POST /v1/vendor/payments/stripe/onboarding`, built in `payment.Service.StartStripeOnboarding` (`internal/payment/onboarding.go`):
+
+1. Take a per-vendor lock (`pg_advisory_xact_lock`), so a second click waits for the first.
+2. Look for the vendor's Connect row. `active`: 409, nothing to do. `connecting` or `invalid`: reuse its Stripe account.
+3. None, or only `disabled` ones: reuse the old Stripe account if there is one, else create a Standard account with the idempotency key `connect-account-{vendor_id}`. Insert a `connecting` row and commit.
+4. Create an Account Link to `{PORTAL_BASE_URL}/vendor/payments/stripe/return` (or `/refresh` when it expires). The paths are fixed in code, never taken from the request.
+
+Step 3 calls Stripe while the lock is held. That breaks the "no provider call in a transaction" rule on purpose: an advisory lock holds no rows, and making an account is not a charge. If the commit fails after Stripe made the account, the retry sends the same idempotency key and gets the same account back.
+
+The row stays `connecting` until Stripe's `account.updated` event says the account can take payments (Connect 4, MV-99). Coming back to the return page proves nothing.
+
 ### Connecting a vendor's Stripe account
 
 What `PUT /v1/vendor/payments` does for Stripe:

@@ -157,6 +157,7 @@ func NewRouter(d Deps) http.Handler {
 				r.With(requirePermission(portal.ViewPayments)).Get("/payments", s.handleVendorGetPayments)
 				r.With(requirePermission(portal.ManagePayments)).Put("/payments", s.handleVendorConnectPayments)
 				r.With(requirePermission(portal.ManagePayments)).Delete("/payments", s.handleVendorDisconnectPayments)
+				r.With(requirePermission(portal.ManagePayments)).Post("/payments/stripe/onboarding", s.handleVendorStripeOnboarding)
 
 				r.Route("/branches/{branchID}", func(r chi.Router) {
 					r.Use(s.requireBranchAccess)

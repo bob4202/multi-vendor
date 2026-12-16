@@ -39,6 +39,10 @@ type Service struct {
 	// webhook URLs are built from publicWebhookBaseURL. Set by WithConnect.
 	appEnv               string
 	publicWebhookBaseURL string
+
+	// Stripe Connect sign-up (MV-97). Set by WithOnboarding; nil = off.
+	onboarder     Onboarder
+	portalBaseURL string
 }
 
 func NewService(pool *pgxpool.Pool, providers Registry, secret *crypto.SecretBox, acceptTimeout time.Duration, logger *slog.Logger) *Service {
