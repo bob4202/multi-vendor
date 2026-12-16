@@ -172,14 +172,17 @@ export interface SyncState {
   last_run_records: number | null
 }
 
-export type PaymentAccountStatus = "active" | "invalid"
+// connecting: Stripe sign-up started; Stripe doesn't allow payments yet.
+export type PaymentAccountStatus = "connecting" | "active" | "invalid"
 export type KnownProviders = "stripe" | "fake"
 
 export interface PaymentAccount {
   provider: KnownProviders
+  // connect: Stripe Connect sign-up; key: an old pasted key (until MV-100).
+  kind: "connect" | "key"
   live: boolean
   display_name: string | null
-  key_last4: string
+  key_last4: string | null // null for Connect: there's no key
   status: PaymentAccountStatus
   last_error: string | null
   connected_at: string

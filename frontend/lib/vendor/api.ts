@@ -230,8 +230,13 @@ export const vendorAPI = {
   getPaymentAccount: () => vendorFetch<PaymentAccount | null>("/payments"),
 
   // Connects a key, or replaces the current one. The key is never sent back.
-  connectPaymentAccount: (body: { provider: string; secret_key: string }) =>
-    vendorFetch<PaymentAccount>("/payments", { method: "PUT", body }),
+  // Creates the vendor's Stripe account if needed; returns a sign-up link
+  // (single use, expires within minutes).
+  startStripeOnboarding: () =>
+    vendorFetch<{ url: string; expires_at: string }>(
+      "/payments/stripe/onboarding",
+      { method: "POST" }
+    ),
 
   disconnectPaymentAccount: () =>
     vendorFetch<void>("/payments", { method: "DELETE" }),

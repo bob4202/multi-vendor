@@ -32,8 +32,8 @@ function DisconnectPaymentButton() {
 
   return (
     <>
-      {/* Sits left of "Replace key", pushed apart and in red, so the two
-          are never mistaken for each other. */}
+      {/* Sits left of the Stripe button, pushed apart and in red, so the
+          two are never mistaken for each other. */}
       <Button
         variant="ghost"
         className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -50,7 +50,7 @@ function DisconnectPaymentButton() {
             <AlertDialogTitle>Disconnect card payments?</AlertDialogTitle>
             <AlertDialogDescription>
               Customers can&apos;t place orders at any of your branches until
-              you connect a key again. Orders already paid still finish as
+              you connect Stripe again. Orders already paid still finish as
               normal.
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -11,6 +11,7 @@ import {
   type LoginState,
 } from "@/lib/portal-session"
 import { vendorAPI } from "@/lib/vendor/api"
+import { stripeOnboardingUrl } from "@/lib/vendor/stripe-onboarding"
 import {
   safeVendorRedirect,
   VENDOR_LOGIN_PATH,
@@ -187,15 +188,10 @@ export async function triggerSyncAction(branchId: string) {
   })
 }
 
-// Connects or replaces the vendor's key. The key goes straight to the API:
-// not logged, not stored, not returned (the account has only key_last4).
-export async function updatePaymentConnectionAction(
-  provider: string,
-  secretKey: string
-) {
-  return runAction(() =>
-    vendorAPI.connectPaymentAccount({ provider, secret_key: secretKey })
-  )
+// A fresh Stripe sign-up link for the owner. No refresh: the browser leaves
+// for Stripe straight away.
+export async function startStripeOnboardingAction() {
+  return runAction(() => stripeOnboardingUrl(), { refresh: false })
 }
 
 export async function disconnectPaymentAccountAction() {
