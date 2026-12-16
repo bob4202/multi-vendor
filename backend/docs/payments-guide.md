@@ -521,6 +521,12 @@ Step 3 calls Stripe while the lock is held. That breaks the "no provider call in
 
 The row stays `connecting` until Stripe's `account.updated` event says the account can take payments (Connect 4, MV-99). Coming back to the return page proves nothing.
 
+### Payments on the shop's account (MV-98)
+
+A Connect account's provider uses the platform key, and every request carries the shop's `Stripe-Account` header ("direct charges": the shop is the seller, the money lands in its balance, no platform fee). The header is added once, in the client's backends (`accountBackends` in `internal/payment/stripe/stripe.go`), not in each call, so a new call can't forget it. A request with no params can't carry it and is refused. `TestConnectCallsNameTheShop` checks checkout, check-session, capture, void and refund.
+
+"Key revoked" (PAY-28) on a Connect account: only Stripe's `account_invalid` error means the shop disconnected us, and marks the account `invalid`. A 401 or 403 without it is our platform key, so it stays a plain error: the job retries and admins get the failed-job email, and no shop's card payments are turned off.
+
 ### Connecting a vendor's Stripe account
 
 What `PUT /v1/vendor/payments` does for Stripe:
