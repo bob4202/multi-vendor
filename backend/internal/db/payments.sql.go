@@ -18,19 +18,20 @@ SET status = 'active', last_error = NULL
 WHERE id = $1
   AND status = 'connecting'
   AND webhook_secret_enc IS NOT NULL
-RETURNING id, vendor_id, provider, live, display_name, secret_key_last4, status, last_error, created_at
+RETURNING id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at
 `
 
 type ActivateVendorPaymentAccountRow struct {
-	ID             uuid.UUID          `json:"id"`
-	VendorID       uuid.UUID          `json:"vendor_id"`
-	Provider       string             `json:"provider"`
-	Live           bool               `json:"live"`
-	DisplayName    *string            `json:"display_name"`
-	SecretKeyLast4 *string            `json:"secret_key_last4"`
-	Status         string             `json:"status"`
-	LastError      *string            `json:"last_error"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                uuid.UUID          `json:"id"`
+	VendorID          uuid.UUID          `json:"vendor_id"`
+	Provider          string             `json:"provider"`
+	Live              bool               `json:"live"`
+	DisplayName       *string            `json:"display_name"`
+	SecretKeyLast4    *string            `json:"secret_key_last4"`
+	ProviderAccountID *string            `json:"provider_account_id"`
+	Status            string             `json:"status"`
+	LastError         *string            `json:"last_error"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 // Step 5b. No row = it wasn't 'connecting' or has no webhook yet.
@@ -44,6 +45,7 @@ func (q *Queries) ActivateVendorPaymentAccount(ctx context.Context, id uuid.UUID
 		&i.Live,
 		&i.DisplayName,
 		&i.SecretKeyLast4,
+		&i.ProviderAccountID,
 		&i.Status,
 		&i.LastError,
 		&i.CreatedAt,
@@ -302,6 +304,30 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 	return i, err
 }
 
+const createVendorConnectAccount = `-- name: CreateVendorConnectAccount :exec
+INSERT INTO vendor_payment_accounts (vendor_id, provider, live, provider_account_id, created_by)
+VALUES ($1, 'stripe', $2, $3, $4)
+`
+
+type CreateVendorConnectAccountParams struct {
+	VendorID          uuid.UUID   `json:"vendor_id"`
+	Live              bool        `json:"live"`
+	ProviderAccountID *string     `json:"provider_account_id"`
+	CreatedBy         pgtype.UUID `json:"created_by"`
+}
+
+// Stripe sign-up started. It stays 'connecting' until Stripe says the
+// shop can take payments (MV-99).
+func (q *Queries) CreateVendorConnectAccount(ctx context.Context, arg CreateVendorConnectAccountParams) error {
+	_, err := q.db.Exec(ctx, createVendorConnectAccount,
+		arg.VendorID,
+		arg.Live,
+		arg.ProviderAccountID,
+		arg.CreatedBy,
+	)
+	return err
+}
+
 const createVendorPaymentAccount = `-- name: CreateVendorPaymentAccount :one
 
 
@@ -469,29 +495,33 @@ func (q *Queries) GetBranchCheckoutAccount(ctx context.Context, branchID uuid.UU
 }
 
 const getCurrentVendorPaymentAccount = `-- name: GetCurrentVendorPaymentAccount :one
-SELECT id, vendor_id, provider, live, display_name, secret_key_last4, status, last_error, created_at
+SELECT id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at
 FROM vendor_payment_accounts
 WHERE vendor_id = $1
-  AND status IN ('active', 'invalid')
+  AND (status IN ('active', 'invalid')
+    OR (status = 'connecting' AND provider_account_id IS NOT NULL))
 ORDER BY (status = 'active') DESC, created_at DESC
 LIMIT 1
 `
 
 type GetCurrentVendorPaymentAccountRow struct {
-	ID             uuid.UUID          `json:"id"`
-	VendorID       uuid.UUID          `json:"vendor_id"`
-	Provider       string             `json:"provider"`
-	Live           bool               `json:"live"`
-	DisplayName    *string            `json:"display_name"`
-	SecretKeyLast4 *string            `json:"secret_key_last4"`
-	Status         string             `json:"status"`
-	LastError      *string            `json:"last_error"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                uuid.UUID          `json:"id"`
+	VendorID          uuid.UUID          `json:"vendor_id"`
+	Provider          string             `json:"provider"`
+	Live              bool               `json:"live"`
+	DisplayName       *string            `json:"display_name"`
+	SecretKeyLast4    *string            `json:"secret_key_last4"`
+	ProviderAccountID *string            `json:"provider_account_id"`
+	Status            string             `json:"status"`
+	LastError         *string            `json:"last_error"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 // GET /v1/vendor/payments and the admin read-only view: the active account,
-// or else the newest invalid one so the owner sees why card is off.
-// No row = card isn't set up (respond null).
+// or else the newest invalid one (so the owner sees why card is off) or
+// Stripe Connect sign-up in progress. A 'connecting' pasted-key row is a
+// connect still running, so it's left out. No row = card isn't set up
+// (respond null).
 func (q *Queries) GetCurrentVendorPaymentAccount(ctx context.Context, vendorID uuid.UUID) (GetCurrentVendorPaymentAccountRow, error) {
 	row := q.db.QueryRow(ctx, getCurrentVendorPaymentAccount, vendorID)
 	var i GetCurrentVendorPaymentAccountRow
@@ -502,6 +532,7 @@ func (q *Queries) GetCurrentVendorPaymentAccount(ctx context.Context, vendorID u
 		&i.Live,
 		&i.DisplayName,
 		&i.SecretKeyLast4,
+		&i.ProviderAccountID,
 		&i.Status,
 		&i.LastError,
 		&i.CreatedAt,
@@ -636,6 +667,32 @@ func (q *Queries) GetRefundableAmount(ctx context.Context, id uuid.UUID) (int32,
 	var refundable int32
 	err := row.Scan(&refundable)
 	return refundable, err
+}
+
+const getVendorConnectAccount = `-- name: GetVendorConnectAccount :one
+SELECT provider_account_id::text AS provider_account_id, live, status
+FROM vendor_payment_accounts
+WHERE vendor_id = $1
+  AND provider = 'stripe'
+  AND provider_account_id IS NOT NULL
+ORDER BY (status <> 'disabled') DESC, created_at DESC
+LIMIT 1
+`
+
+type GetVendorConnectAccountRow struct {
+	ProviderAccountID string `json:"provider_account_id"`
+	Live              bool   `json:"live"`
+	Status            string `json:"status"`
+}
+
+// The vendor's Stripe Connect account: an unfinished or working one first,
+// else the newest turned-off one, so a reconnect reuses the same Stripe
+// account. No row = the vendor never started Stripe sign-up.
+func (q *Queries) GetVendorConnectAccount(ctx context.Context, vendorID uuid.UUID) (GetVendorConnectAccountRow, error) {
+	row := q.db.QueryRow(ctx, getVendorConnectAccount, vendorID)
+	var i GetVendorConnectAccountRow
+	err := row.Scan(&i.ProviderAccountID, &i.Live, &i.Status)
+	return i, err
 }
 
 const getVendorPaymentAccountCredentials = `-- name: GetVendorPaymentAccountCredentials :one
@@ -1598,6 +1655,18 @@ func (q *Queries) LockPaymentByProviderRef(ctx context.Context, arg LockPaymentB
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const lockVendorStripeOnboarding = `-- name: LockVendorStripeOnboarding :exec
+SELECT pg_advisory_xact_lock(hashtextextended('stripe-onboarding:' || $1::uuid::text, 0))
+`
+
+// One Stripe sign-up at a time per vendor, so two clicks can't create two
+// Stripe accounts. Held until the transaction ends. An advisory lock holds
+// no rows, so nothing else waits on the Stripe call made under it.
+func (q *Queries) LockVendorStripeOnboarding(ctx context.Context, vendorID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockVendorStripeOnboarding, vendorID)
+	return err
 }
 
 const markOrderPaid = `-- name: MarkOrderPaid :one

@@ -51,7 +51,7 @@ SET status = 'active', last_error = NULL
 WHERE id = sqlc.arg(id)
   AND status = 'connecting'
   AND webhook_secret_enc IS NOT NULL
-RETURNING id, vendor_id, provider, live, display_name, secret_key_last4, status, last_error, created_at;
+RETURNING id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at;
 
 -- name: MarkVendorPaymentAccountInvalid :execrows
 -- A failed connect, or the provider rejected the key later (revoked).
@@ -64,14 +64,41 @@ WHERE id = sqlc.arg(id)
 
 -- name: GetCurrentVendorPaymentAccount :one
 -- GET /v1/vendor/payments and the admin read-only view: the active account,
--- or else the newest invalid one so the owner sees why card is off.
--- No row = card isn't set up (respond null).
-SELECT id, vendor_id, provider, live, display_name, secret_key_last4, status, last_error, created_at
+-- or else the newest invalid one (so the owner sees why card is off) or
+-- Stripe Connect sign-up in progress. A 'connecting' pasted-key row is a
+-- connect still running, so it's left out. No row = card isn't set up
+-- (respond null).
+SELECT id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at
 FROM vendor_payment_accounts
 WHERE vendor_id = sqlc.arg(vendor_id)
-  AND status IN ('active', 'invalid')
+  AND (status IN ('active', 'invalid')
+    OR (status = 'connecting' AND provider_account_id IS NOT NULL))
 ORDER BY (status = 'active') DESC, created_at DESC
 LIMIT 1;
+
+-- name: LockVendorStripeOnboarding :exec
+-- One Stripe sign-up at a time per vendor, so two clicks can't create two
+-- Stripe accounts. Held until the transaction ends. An advisory lock holds
+-- no rows, so nothing else waits on the Stripe call made under it.
+SELECT pg_advisory_xact_lock(hashtextextended('stripe-onboarding:' || sqlc.arg(vendor_id)::uuid::text, 0));
+
+-- name: GetVendorConnectAccount :one
+-- The vendor's Stripe Connect account: an unfinished or working one first,
+-- else the newest turned-off one, so a reconnect reuses the same Stripe
+-- account. No row = the vendor never started Stripe sign-up.
+SELECT provider_account_id::text AS provider_account_id, live, status
+FROM vendor_payment_accounts
+WHERE vendor_id = sqlc.arg(vendor_id)
+  AND provider = 'stripe'
+  AND provider_account_id IS NOT NULL
+ORDER BY (status <> 'disabled') DESC, created_at DESC
+LIMIT 1;
+
+-- name: CreateVendorConnectAccount :exec
+-- Stripe sign-up started. It stays 'connecting' until Stripe says the
+-- shop can take payments (MV-99).
+INSERT INTO vendor_payment_accounts (vendor_id, provider, live, provider_account_id, created_by)
+VALUES (sqlc.arg(vendor_id), 'stripe', sqlc.arg(live), sqlc.arg(provider_account_id), sqlc.narg(created_by));
 
 -- name: ListVendorPaymentAccounts :many
 -- Every account a vendor has connected, newest first. A vendor has a

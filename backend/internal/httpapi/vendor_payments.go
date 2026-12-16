@@ -11,9 +11,10 @@ import (
 // paymentAccountResponse is the shop's payment account. Never the key.
 type paymentAccountResponse struct {
 	Provider    string    `json:"provider"`
+	Kind        string    `json:"kind"` // connect | key
 	Live        bool      `json:"live"`
 	DisplayName *string   `json:"display_name"`
-	KeyLast4    string    `json:"key_last4"`
+	KeyLast4    *string   `json:"key_last4"` // null for Connect
 	Status      string    `json:"status"`
 	LastError   *string   `json:"last_error"`
 	ConnectedAt time.Time `json:"connected_at"`
@@ -26,11 +27,16 @@ func toPaymentAccountResponse(a payment.Account) paymentAccountResponse {
 		}
 		return &s
 	}
+	kind := "key"
+	if a.Connect {
+		kind = "connect"
+	}
 	return paymentAccountResponse{
 		Provider:    a.Provider,
+		Kind:        kind,
 		Live:        a.Live,
 		DisplayName: nilIfEmpty(a.DisplayName),
-		KeyLast4:    a.KeyLast4,
+		KeyLast4:    nilIfEmpty(a.KeyLast4),
 		Status:      a.Status,
 		LastError:   nilIfEmpty(a.LastError),
 		ConnectedAt: a.ConnectedAt,
@@ -82,6 +88,31 @@ func (s *Server) handleVendorConnectPayments(w http.ResponseWriter, r *http.Requ
 		s.internalError(w, r, err)
 	default:
 		writeJSON(w, http.StatusOK, toPaymentAccountResponse(acc))
+	}
+}
+
+type onboardingResponse struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// POST /v1/vendor/payments/stripe/onboarding: a Stripe sign-up link for the
+// owner. A second click reuses the same Stripe account.
+func (s *Server) handleVendorStripeOnboarding(w http.ResponseWriter, r *http.Request) {
+	p := principalFromContext(r.Context())
+	link, err := s.payments.StartStripeOnboarding(r.Context(), p.Vendor.ID, p.User.ID)
+	switch {
+	case errors.Is(err, payment.ErrOnboardingOff):
+		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, payment.ErrAlreadyConnected):
+		writeError(w, http.StatusConflict, "card payments are already set up")
+	case errors.Is(err, payment.ErrProviderUnavailable):
+		s.logger.Warn("stripe unavailable during onboarding", "vendor_id", p.Vendor.ID, "error", err)
+		writeError(w, http.StatusBadGateway, "Stripe didn't respond; try again in a moment")
+	case err != nil:
+		s.internalError(w, r, err)
+	default:
+		writeJSON(w, http.StatusOK, onboardingResponse{URL: link.URL, ExpiresAt: link.ExpiresAt})
 	}
 }
 

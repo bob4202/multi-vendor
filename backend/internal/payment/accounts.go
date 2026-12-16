@@ -26,9 +26,10 @@ type ConnectInput struct {
 type Account struct {
 	ID          uuid.UUID
 	Provider    string
+	Connect     bool // Stripe Connect; false = a pasted key (until MV-100)
 	Live        bool
 	DisplayName string
-	KeyLast4    string
+	KeyLast4    string // "" for a Connect account
 	Status      string
 	LastError   string
 	ConnectedAt time.Time
@@ -240,6 +241,7 @@ func accountFromRow(row db.GetCurrentVendorPaymentAccountRow) Account {
 	acc := Account{
 		ID:          row.ID,
 		Provider:    row.Provider,
+		Connect:     row.ProviderAccountID != nil,
 		Live:        row.Live,
 		Status:      row.Status,
 		ConnectedAt: row.CreatedAt.Time,
