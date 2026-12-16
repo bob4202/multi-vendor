@@ -247,3 +247,50 @@ func TestPaymentKeyAlerts(t *testing.T) {
 		t.Errorf("alerts = %q, want %q", got, want)
 	}
 }
+
+// MV-96: the table takes Connect rows (an acct_… id, no key), refuses rows
+// with neither, and lets one Stripe account be active for one vendor only.
+func TestConnectAccountRows(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping integration test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+	q := db.New(pool)
+
+	suffix := strings.ToLower(uuid.NewString()[:8])
+	newVendor := func(name string) uuid.UUID {
+		t.Helper()
+		v, err := q.CreateVendor(ctx, db.CreateVendorParams{Slug: "test-connect-" + name + "-" + suffix, Name: "Connect " + name})
+		if err != nil {
+			t.Fatalf("create vendor: %v", err)
+		}
+		return v.ID
+	}
+	insert := func(vendor uuid.UUID, account *string, status string) error {
+		_, err := pool.Exec(ctx, `INSERT INTO vendor_payment_accounts
+			(vendor_id, provider, live, provider_account_id, status) VALUES ($1, 'stripe', false, $2, $3)`,
+			vendor, account, status)
+		return err
+	}
+	acct := "acct_" + suffix
+
+	a, b := newVendor("a"), newVendor("b")
+	if err := insert(a, &acct, "active"); err != nil {
+		t.Fatalf("active Connect row refused: %v", err)
+	}
+	if err := insert(a, nil, "connecting"); err == nil {
+		t.Error("a row with neither a key nor a Stripe account was saved")
+	}
+	if err := insert(b, &acct, "active"); err == nil {
+		t.Error("one Stripe account is active for two vendors")
+	}
+	if err := insert(b, &acct, "disabled"); err != nil {
+		t.Errorf("a disabled row for the same Stripe account was refused: %v", err)
+	}
+}

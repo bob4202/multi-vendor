@@ -19,6 +19,9 @@ type Stripe struct {
 	client        *stripeapi.Client
 	webhookSecret string
 	live          bool // from the key's prefix, see isLiveKey
+	// account is the shop's Connect account (acct_…), or "" for a pasted
+	// key. Connect 3 (MV-98) sends every call on its behalf.
+	account string
 }
 
 // quietBackends stops stripe-go printing its own "[ERROR] Request error"
@@ -29,6 +32,26 @@ type Stripe struct {
 var quietBackends = stripeapi.NewBackendsWithConfig(&stripeapi.BackendConfig{
 	LeveledLogger: &stripeapi.LeveledLogger{Level: stripeapi.LevelNull},
 })
+
+// NewFactory builds Stripe providers for one platform. A Connect account
+// (c.ProviderAccountID set) uses the platform's key; a pasted-key account
+// still uses its own until Connect 5 (MV-100).
+func NewFactory(platformKey, connectWebhookSecret string) payment.Factory {
+	return func(c payment.Credentials) (payment.Provider, error) {
+		if c.ProviderAccountID == "" {
+			return New(c)
+		}
+		if platformKey == "" {
+			return nil, errors.New("stripe platform key not configured")
+		}
+		return &Stripe{
+			client:        stripeapi.NewClient(platformKey, stripeapi.WithBackends(quietBackends)),
+			webhookSecret: connectWebhookSecret,
+			live:          isLiveKey(platformKey),
+			account:       c.ProviderAccountID,
+		}, nil
+	}
+}
 
 func New(c payment.Credentials) (payment.Provider, error) {
 	if c.SecretKey == "" {

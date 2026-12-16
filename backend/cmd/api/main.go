@@ -75,7 +75,7 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
-	providers, err := buildPaymentRegistry(cfg.PaymentProviders)
+	providers, err := buildPaymentRegistry(cfg)
 	if err != nil {
 		return err
 	}
@@ -154,19 +154,18 @@ func run(logger *slog.Logger) error {
 	return nil
 }
 
-// knownProviders are the payment adapters compiled into this binary.
-// PAYMENT_PROVIDERS picks which of them this server actually offers.
-var knownProviders = payment.Registry{
-	"fake":   fake.New,
-	"stripe": stripe.New,
-}
-
 // buildPaymentRegistry keeps only the providers named in PAYMENT_PROVIDERS,
 // and refuses to start on a name we have no adapter for (a typo like
-// "strpie" should stop the deploy, not fail the first checkout).
-func buildPaymentRegistry(names []string) (payment.Registry, error) {
+// "strpie" should stop the deploy, not fail the first checkout). Stripe gets
+// the platform's Connect settings once, here.
+func buildPaymentRegistry(cfg config.Config) (payment.Registry, error) {
+	// The payment adapters compiled into this binary.
+	knownProviders := payment.Registry{
+		"fake":   fake.New,
+		"stripe": stripe.NewFactory(cfg.StripeSecretKey, cfg.StripeConnectWebhookSecret),
+	}
 	reg := payment.Registry{}
-	for _, name := range names {
+	for _, name := range cfg.PaymentProviders {
 		factory, ok := knownProviders[name]
 		if !ok {
 			return nil, fmt.Errorf("PAYMENT_PROVIDERS: unknown provider %q", name)

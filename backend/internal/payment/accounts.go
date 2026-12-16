@@ -127,7 +127,7 @@ func (s *Service) ConnectAccount(ctx context.Context, in ConnectInput) (Account,
 		Live:           info.Live,
 		DisplayName:    displayName,
 		SecretKeyEnc:   keyEnc,
-		SecretKeyLast4: last4,
+		SecretKeyLast4: &last4,
 		CreatedBy:      pgtype.UUID{Bytes: in.UserID, Valid: in.UserID != uuid.Nil},
 	})
 	if err != nil {
@@ -241,12 +241,14 @@ func accountFromRow(row db.GetCurrentVendorPaymentAccountRow) Account {
 		ID:          row.ID,
 		Provider:    row.Provider,
 		Live:        row.Live,
-		KeyLast4:    row.SecretKeyLast4,
 		Status:      row.Status,
 		ConnectedAt: row.CreatedAt.Time,
 	}
 	if row.DisplayName != nil {
 		acc.DisplayName = *row.DisplayName
+	}
+	if row.SecretKeyLast4 != nil { // nil for a Connect account: no key
+		acc.KeyLast4 = *row.SecretKeyLast4
 	}
 	if row.LastError != nil {
 		acc.LastError = *row.LastError

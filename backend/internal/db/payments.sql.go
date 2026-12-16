@@ -27,7 +27,7 @@ type ActivateVendorPaymentAccountRow struct {
 	Provider       string             `json:"provider"`
 	Live           bool               `json:"live"`
 	DisplayName    *string            `json:"display_name"`
-	SecretKeyLast4 string             `json:"secret_key_last4"`
+	SecretKeyLast4 *string            `json:"secret_key_last4"`
 	Status         string             `json:"status"`
 	LastError      *string            `json:"last_error"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
@@ -320,7 +320,7 @@ type CreateVendorPaymentAccountParams struct {
 	Live           bool        `json:"live"`
 	DisplayName    *string     `json:"display_name"`
 	SecretKeyEnc   []byte      `json:"secret_key_enc"`
-	SecretKeyLast4 string      `json:"secret_key_last4"`
+	SecretKeyLast4 *string     `json:"secret_key_last4"`
 	CreatedBy      pgtype.UUID `json:"created_by"`
 }
 
@@ -483,7 +483,7 @@ type GetCurrentVendorPaymentAccountRow struct {
 	Provider       string             `json:"provider"`
 	Live           bool               `json:"live"`
 	DisplayName    *string            `json:"display_name"`
-	SecretKeyLast4 string             `json:"secret_key_last4"`
+	SecretKeyLast4 *string            `json:"secret_key_last4"`
 	Status         string             `json:"status"`
 	LastError      *string            `json:"last_error"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
@@ -1443,7 +1443,7 @@ type ListVendorPaymentAccountsRow struct {
 	Provider             string             `json:"provider"`
 	Live                 bool               `json:"live"`
 	DisplayName          *string            `json:"display_name"`
-	SecretKeyLast4       string             `json:"secret_key_last4"`
+	SecretKeyLast4       *string            `json:"secret_key_last4"`
 	Status               string             `json:"status"`
 	LastError            *string            `json:"last_error"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`

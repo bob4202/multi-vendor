@@ -1,0 +1,49 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestLoadStripe(t *testing.T) {
+	tests := []struct {
+		name, providers, key, secret, env string
+		wantErr                           string // empty = ok
+	}{
+		{"fake needs no stripe", "fake", "", "", "development", ""},
+		{"missing key", "stripe", "", "whsec_x", "development", "STRIPE_SECRET_KEY"},
+		{"missing webhook secret", "stripe", "sk_test_abc", "", "development", "STRIPE_CONNECT_WEBHOOK_SECRET"},
+		{"production test key", "stripe", "sk_test_abc", "whsec_x", "production", "test key"},
+		{"production live key", "stripe", "sk_live_abc", "whsec_x", "production", ""},
+		{"development test key", "stripe", "sk_test_abc", "whsec_x", "development", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DATABASE_URL", "postgres://x")
+			t.Setenv("ADMIN_API_KEY", "admin")
+			t.Setenv("APP_ENCRYPTION_KEY", "enc")
+			t.Setenv("APP_ENV", tt.env)
+			t.Setenv("PAYMENT_PROVIDERS", tt.providers)
+			t.Setenv("PUBLIC_WEBHOOK_BASE_URL", "https://example.test")
+			t.Setenv("STRIPE_SECRET_KEY", tt.key)
+			t.Setenv("STRIPE_CONNECT_WEBHOOK_SECRET", tt.secret)
+
+			cfg, err := Load()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if cfg.StripeSecretKey != tt.key {
+					t.Fatalf("StripeSecretKey = %q, want %q", cfg.StripeSecretKey, tt.key)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("error = %v, want one mentioning %q", err, tt.wantErr)
+			}
+			if tt.key != "" && strings.Contains(err.Error(), tt.key) {
+				t.Fatalf("error leaks the key: %v", err)
+			}
+		})
+	}
+}
