@@ -87,7 +87,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 - [`backend/docs/api.md`](backend/docs/api.md): API contracts (storefront, vendor, admin, webhooks)
 - [`backend/docs/payments-guide.md`](backend/docs/payments-guide.md): card payments plan and checklist
 - [`backend/docs/weighed-items-guide.md`](backend/docs/weighed-items-guide.md): selling by weight (butcher counter): plan and checklist
-- [`backend/docs/orders-guide.md`](backend/docs/orders-guide.md), [`backend/docs/featured-sorting-plan.md`](backend/docs/featured-sorting-plan.md): earlier build plans
+- [`backend/docs/orders-guide.md`](backend/docs/orders-guide.md): the earlier order build plan
 
 ## Roadmap
 

@@ -52,7 +52,7 @@ GET /v1/store/products?sort=price_asc|price_desc|name_asc
 
 Frontend: "You might also like" and homepage use featured products; the shop gets a sort dropdown.
 
-Vendors can't mark products as featured yet (Phase 2 of [`featured-sorting-plan.md`](featured-sorting-plan.md)); until then only seeded products are featured, and the homepage row stays hidden.
+Vendors can't mark products as featured yet (planned); until then only seeded products are featured, and the homepage row stays hidden.
 
 ## Orders
 
