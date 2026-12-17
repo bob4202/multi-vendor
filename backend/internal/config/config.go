@@ -60,7 +60,7 @@ type Config struct {
 
 	// The platform's Stripe Connect settings. Never logged or sent to the browser.
 	StripeSecretKey            string // STRIPE_SECRET_KEY: the platform's own Stripe key (Stripe Connect)
-	StripeConnectWebhookSecret string // STRIPE_CONNECT_WEBHOOK_SECRET: signs the one platform webhook (used from MV-99)
+	StripeConnectWebhookSecret string // STRIPE_CONNECT_WEBHOOK_SECRET: signs the one platform webhook, /v1/webhooks/stripe/connect
 	// PORTAL_BASE_URL: where the vendor portal runs, e.g. https://shop.example.com.
 	// Stripe sends owners back there after its sign-up pages.
 	PortalBaseURL string

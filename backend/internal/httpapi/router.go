@@ -86,6 +86,7 @@ func NewRouter(d Deps) http.Handler {
 	// orchestrators expect a stable, unversioned health check.
 	r.Route("/v1", func(r chi.Router) {
 		// Called by vendors' payment providers; signed, no storefront key.
+		r.Post("/webhooks/stripe/connect", s.handleConnectWebhook)
 		r.Post("/webhooks/{provider}/{accountID}", s.handlePaymentWebhook)
 
 		r.Route("/admin", func(r chi.Router) {

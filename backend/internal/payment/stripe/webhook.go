@@ -31,18 +31,30 @@ var webhookEvents = []stripeapi.EventType{
 //   - ok = false: an event we don't use, or a payment that isn't ours
 //     (HandleWebhook answers 200, so Stripe stops sending it)
 func (s *Stripe) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, error) {
-	// The signature is checked on the raw body before anything is decoded.
-	// The account's webhook may run on an older Stripe API version than this
-	// library; the fields we read are the same in all of them.
-	e, err := webhook.ConstructEventWithOptions(body, r.Header.Get("Stripe-Signature"), s.webhookSecret,
+	e, err := verifyWebhook(r, body, s.webhookSecret)
+	if err != nil {
+		return payment.Event{}, false, err
+	}
+	return paymentEvent(e, body)
+}
+
+// verifyWebhook checks the signature on the raw body before anything is
+// decoded. The webhook may run on an older Stripe API version than this
+// library; the fields we read are the same in all of them.
+func verifyWebhook(r *http.Request, body []byte, secret string) (stripeapi.Event, error) {
+	e, err := webhook.ConstructEventWithOptions(body, r.Header.Get("Stripe-Signature"), secret,
 		webhook.ConstructEventOptions{IgnoreAPIVersionMismatch: true})
 	if err != nil {
-		return payment.Event{}, false, fmt.Errorf("stripe webhook: %w", err)
+		return e, fmt.Errorf("stripe webhook: %w", err)
 	}
 	if e.Data == nil {
-		return payment.Event{}, false, fmt.Errorf("stripe webhook %s: no data object", e.ID)
+		return e, fmt.Errorf("stripe webhook %s: no data object", e.ID)
 	}
+	return e, nil
+}
 
+// paymentEvent turns one checked Stripe event into ours.
+func paymentEvent(e stripeapi.Event, body []byte) (payment.Event, bool, error) {
 	ev := payment.Event{ID: e.ID, Raw: body}
 	var metadata map[string]string
 

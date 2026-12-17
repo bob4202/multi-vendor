@@ -17,7 +17,7 @@ UPDATE vendor_payment_accounts
 SET status = 'active', last_error = NULL
 WHERE id = $1
   AND status = 'connecting'
-  AND webhook_secret_enc IS NOT NULL
+  AND (webhook_secret_enc IS NOT NULL OR provider_account_id IS NOT NULL)
 RETURNING id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at
 `
 
@@ -34,7 +34,9 @@ type ActivateVendorPaymentAccountRow struct {
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
-// Step 5b. No row = it wasn't 'connecting' or has no webhook yet.
+// Step 5b. No row = it wasn't 'connecting', or a pasted-key account has no
+// webhook yet. A Connect account has none of its own: its events come to
+// the platform's webhook (MV-99).
 func (q *Queries) ActivateVendorPaymentAccount(ctx context.Context, id uuid.UUID) (ActivateVendorPaymentAccountRow, error) {
 	row := q.db.QueryRow(ctx, activateVendorPaymentAccount, id)
 	var i ActivateVendorPaymentAccountRow
@@ -561,6 +563,35 @@ func (q *Queries) GetCurrentVendorPaymentAccount(ctx context.Context, vendorID u
 	return i, err
 }
 
+const getLatestConnectRow = `-- name: GetLatestConnectRow :one
+SELECT id, vendor_id, status, created_by FROM vendor_payment_accounts
+WHERE provider = 'stripe' AND provider_account_id = $1::text
+ORDER BY (status <> 'disabled') DESC, created_at DESC
+LIMIT 1
+`
+
+type GetLatestConnectRowRow struct {
+	ID        uuid.UUID   `json:"id"`
+	VendorID  uuid.UUID   `json:"vendor_id"`
+	Status    string      `json:"status"`
+	CreatedBy pgtype.UUID `json:"created_by"`
+}
+
+// The row a Stripe account event is about: an unfinished or working one
+// first, else the newest. No row = an account we don't know.
+// Index: vendor_payment_accounts_connect_lookup_idx.
+func (q *Queries) GetLatestConnectRow(ctx context.Context, providerAccountID string) (GetLatestConnectRowRow, error) {
+	row := q.db.QueryRow(ctx, getLatestConnectRow, providerAccountID)
+	var i GetLatestConnectRowRow
+	err := row.Scan(
+		&i.ID,
+		&i.VendorID,
+		&i.Status,
+		&i.CreatedBy,
+	)
+	return i, err
+}
+
 const getLatestPaymentForOrder = `-- name: GetLatestPaymentForOrder :one
 SELECT id, order_id, branch_id, provider, payment_account_id, provider_ref, payment_ref, redirect_url, expires_at, status, failure_code, currency, amount_authorised, amount_captured, amount_refunded, authorised_at, captured_at, voided_at, created_at, updated_at
 FROM payments
@@ -983,6 +1014,34 @@ func (q *Queries) ListBranchPayments(ctx context.Context, arg ListBranchPayments
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listConnectAccountRowIDs = `-- name: ListConnectAccountRowIDs :many
+SELECT id FROM vendor_payment_accounts
+WHERE provider = 'stripe' AND provider_account_id = $1::text
+`
+
+// Every row of one Stripe Connect account, any status: a payment event may
+// be for a payment made before a reconnect. A handful at most.
+// Index: vendor_payment_accounts_connect_lookup_idx.
+func (q *Queries) ListConnectAccountRowIDs(ctx context.Context, providerAccountID string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listConnectAccountRowIDs, providerAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1596,22 +1655,24 @@ func (q *Queries) LockPayment(ctx context.Context, id uuid.UUID) (Payment, error
 
 const lockPaymentByPaymentRef = `-- name: LockPaymentByPaymentRef :one
 SELECT id, order_id, branch_id, provider, payment_account_id, provider_ref, payment_ref, redirect_url, expires_at, status, failure_code, currency, amount_authorised, amount_captured, amount_refunded, authorised_at, captured_at, voided_at, created_at, updated_at FROM payments
-WHERE payment_account_id = $1 AND payment_ref = $2
+WHERE payment_account_id = ANY($1::uuid[]) AND payment_ref = $2
 ORDER BY created_at DESC
 LIMIT 1
 FOR UPDATE
 `
 
 type LockPaymentByPaymentRefParams struct {
-	PaymentAccountID uuid.UUID `json:"payment_account_id"`
-	PaymentRef       *string   `json:"payment_ref"`
+	PaymentAccountIds []uuid.UUID `json:"payment_account_ids"`
+	PaymentRef        *string     `json:"payment_ref"`
 }
 
 // For refund webhooks, which carry the provider's payment reference (Stripe's
 // payment intent) but not our payment_id: refunds made in the provider's
-// dashboard have no metadata of ours. Scoped to the account that sent it.
+// dashboard have no metadata of ours. Scoped to the account rows that sent
+// it (one, or every row of one Stripe Connect account).
+// Index: payments_account_payment_ref_idx.
 func (q *Queries) LockPaymentByPaymentRef(ctx context.Context, arg LockPaymentByPaymentRefParams) (Payment, error) {
-	row := q.db.QueryRow(ctx, lockPaymentByPaymentRef, arg.PaymentAccountID, arg.PaymentRef)
+	row := q.db.QueryRow(ctx, lockPaymentByPaymentRef, arg.PaymentAccountIds, arg.PaymentRef)
 	var i Payment
 	err := row.Scan(
 		&i.ID,

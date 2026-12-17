@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -14,8 +15,9 @@ import (
 	"ecommerce/backend/internal/db"
 )
 
-// Onboarder signs shops up for Stripe Connect on the platform's own Stripe
-// account. Only Stripe does this; the interface lets tests stand in for it.
+// Onboarder is the platform's side of Stripe Connect: signing shops up,
+// and reading the one Connect webhook. Only Stripe does this; the
+// interface lets tests stand in for it.
 type Onboarder interface {
 	// CreateAccount makes the shop's Stripe account. The same idemKey
 	// returns the same account, so a retry never makes a second one.
@@ -23,6 +25,26 @@ type Onboarder interface {
 	// OnboardingLink is a single-use link to Stripe's sign-up pages. It
 	// returns ErrAccountLost when we no longer have access to the account.
 	OnboardingLink(ctx context.Context, accountID, returnURL, refreshURL string) (url string, expiresAt time.Time, err error)
+	// ParseConnectWebhook checks the signature first, then reads the event.
+	// ok = false: an event we don't use. err: a bad signature or body.
+	ParseConnectWebhook(r *http.Request, body []byte) (ev ConnectEvent, ok bool, err error)
+}
+
+// AccountChange is what an account event from Stripe Connect means for us.
+type AccountChange string
+
+const (
+	AccountReady AccountChange = "ready" // Stripe lets the shop take card payments
+	AccountLost  AccountChange = "lost"  // the shop disconnected us in Stripe
+)
+
+// ConnectEvent is one event from the platform's Connect webhook: an
+// account change, or a payment event as a shop's own webhook sends them.
+type ConnectEvent struct {
+	ID      string
+	Account string        // the shop's Stripe account (acct_…)
+	Change  AccountChange // set for account events
+	Payment Event         // set for payment events (Change is "")
 }
 
 // OnboardingLink is where the owner goes to finish Stripe's sign-up.

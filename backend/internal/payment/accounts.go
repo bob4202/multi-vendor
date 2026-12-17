@@ -59,6 +59,10 @@ func invalid(field, message string) error {
 // (answer 409). Our account was cleaned up; the owner can try again.
 var ErrConnectConflict = errors.New("payment account: another connect finished first")
 
+// errNoLongerConnecting: activateAccount found the account already on, off
+// or replaced by the time it ran.
+var errNoLongerConnecting = errors.New("account is no longer connecting")
+
 // ErrProviderUnavailable: the provider didn't answer or failed on its side
 // (answer 502). Nothing is the owner's fault; they can try again.
 var ErrProviderUnavailable = errors.New("payment provider unavailable")
@@ -279,7 +283,7 @@ func (s *Service) activateAccount(ctx context.Context, vendorID, accountID, user
 	}
 	row, err := q.ActivateVendorPaymentAccount(ctx, accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return row, errors.New("account is no longer connecting")
+		return row, errNoLongerConnecting
 	}
 	if err != nil {
 		return row, err

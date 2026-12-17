@@ -522,6 +522,21 @@ Step 3 calls Stripe while the lock is held. That breaks the "no provider call in
 
 The row stays `connecting` until Stripe's `account.updated` event says the account can take payments (Connect 4, MV-99). Coming back to the return page proves nothing.
 
+### The Connect webhook (MV-99)
+
+One webhook for every shop: `POST /v1/webhooks/stripe/connect`. In Stripe's dashboard, add an endpoint for **events on connected accounts** with this URL, and put its signing secret in `STRIPE_CONNECT_WEBHOOK_SECRET`. Locally: `stripe listen --forward-connect-to localhost:8080/v1/webhooks/stripe/connect`.
+
+Subscribe to `connectWebhookEvents` (`internal/payment/stripe/onboarding.go`): the six payment events from the table above, plus `account.updated` and `account.application.deauthorized`. `TestConnectWebhookEventsAreHandled` fails if one of them isn't handled.
+
+Built in `payment.Service.HandleConnectWebhook` (`internal/payment/webhook.go`):
+
+1. Check the signature with the platform secret, **before** reading anything. A made-up event can't make us look up accounts.
+2. An event with no `account` is about the platform itself: ignored.
+3. `account.updated` with `charges_enabled: true`: the shop's newest `connecting` row turns `active`, in the same transaction that retires its old account and queues the `key_connected` / `key_changed` email. Any other row status: nothing happens, so a resent or late event can't turn a lost account back on.
+4. `account.application.deauthorized` (the shop disconnected us in Stripe): the row turns `invalid` and the `account_invalid` email goes out, once. Held payments can't be captured any more: their capture jobs fail, the orders show `capture_failed`, and Stripe releases the holds itself after 7 days.
+5. Payment events: found through **any** row of that Stripe account (a payment may be from before a reconnect), never another account's. Then applied exactly as a shop's own webhook (`applyEvent`, deduped in `payment_events`).
+6. An account we don't know: 200 and a log line, so Stripe stops resending.
+
 ### Payments on the shop's account (MV-98)
 
 A Connect account's provider uses the platform key, and every request carries the shop's `Stripe-Account` header ("direct charges": the shop is the seller, the money lands in its balance, no platform fee). The header is added once, in the client's backends (`accountBackends` in `internal/payment/stripe/stripe.go`), not in each call, so a new call can't forget it. A request with no params can't carry it and is refused. `TestConnectCallsNameTheShop` checks checkout, check-session, capture, void and refund.

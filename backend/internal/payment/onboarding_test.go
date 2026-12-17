@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -26,8 +27,9 @@ type fakeOnboarder struct {
 	creates  int
 	byKey    map[string]string
 	failNext bool
-	returns  []string        // return URLs given to OnboardingLink
-	lost     map[string]bool // accounts that disconnected us in Stripe
+	returns  []string             // return URLs given to OnboardingLink
+	lost     map[string]bool      // accounts that disconnected us in Stripe
+	next     payment.ConnectEvent // what ParseConnectWebhook returns
 }
 
 func (f *fakeOnboarder) CreateAccount(_ context.Context, idemKey string) (string, bool, error) {
@@ -55,6 +57,17 @@ func (f *fakeOnboarder) OnboardingLink(_ context.Context, accountID, returnURL, 
 		return "", time.Time{}, fmt.Errorf("account_invalid: %w", payment.ErrAccountLost)
 	}
 	return "https://connect.stripe.com/setup/" + accountID, time.Now().Add(5 * time.Minute), nil
+}
+
+// ParseConnectWebhook hands back the event a test queued in next. A
+// "bad" signature header is refused, like Stripe's check.
+func (f *fakeOnboarder) ParseConnectWebhook(r *http.Request, _ []byte) (payment.ConnectEvent, bool, error) {
+	if r.Header.Get("Stripe-Signature") == "bad" {
+		return payment.ConnectEvent{}, false, errors.New("bad signature")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.next, f.next.ID != "", nil
 }
 
 func TestStripeOnboardingOff(t *testing.T) {

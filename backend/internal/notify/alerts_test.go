@@ -68,11 +68,11 @@ func TestComposeAlertSubjects(t *testing.T) {
 		{db.ClaimDuePaymentAlertsRow{Kind: "account_invalid", VendorName: "Shop", Detail: []byte(`{"message":"key revoked"}`)},
 			"Payment problem: card payments are off for Shop"},
 		{db.ClaimDuePaymentAlertsRow{Kind: "key_connected", VendorName: "Shop", Detail: []byte(`{"by":"Ann (ann@shop.example)"}`)},
-			"Payment key connected for Shop"},
+			"Card payments connected for Shop"},
 		{db.ClaimDuePaymentAlertsRow{Kind: "key_changed", VendorName: "Shop", Detail: []byte(`{"by":"Ann (ann@shop.example)"}`)},
-			"Payment key changed for Shop"},
+			"Payment account changed for Shop"},
 		{db.ClaimDuePaymentAlertsRow{Kind: "key_removed", VendorName: "Shop", Detail: []byte(`{"by":null}`)},
-			"Payment key removed for Shop"},
+			"Card payments turned off for Shop"},
 	}
 	for _, tt := range tests {
 		m := composeAlert(tt.row)

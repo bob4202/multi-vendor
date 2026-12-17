@@ -83,7 +83,7 @@ func run(logger *slog.Logger) error {
 
 	payments := payment.NewService(pool, providers, secretBox, cfg.OrderAcceptTimeout, logger).WithConnect(cfg.AppEnv, cfg.PublicWebhookBaseURL)
 	if providers.Has("stripe") {
-		payments.WithOnboarding(stripe.NewOnboarder(cfg.StripeSecretKey), cfg.PortalBaseURL)
+		payments.WithOnboarding(stripe.NewOnboarder(cfg.StripeSecretKey, cfg.StripeConnectWebhookSecret), cfg.PortalBaseURL)
 	}
 
 	queries := db.New(pool)

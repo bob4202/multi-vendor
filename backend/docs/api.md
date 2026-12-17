@@ -290,6 +290,9 @@ The storefront sends the customer back to `/orders/{id}?payment=return` (paid) o
 ```
 POST /v1/webhooks/{provider}/{account_id}   → 200 once stored (also duplicates and events we don't use)
                                             404 unknown account / provider mismatch · 400 bad signature · 500 our DB failed (provider retries)
+POST /v1/webhooks/stripe/connect            Stripe Connect: every shop's events, signed with STRIPE_CONNECT_WEBHOOK_SECRET
+                                            → 200 once applied (also duplicates, events we don't use and unknown accounts)
+                                            400 bad signature · 404 Stripe Connect is off on this server · 500 our DB failed (Stripe retries)
 ```
 `authorised` → payment `authorised`, order `awaiting_payment` → `pending` with a fresh `accept_deadline` (history: "Card held £x"). Money held for an order that was already paid or cancelled is queued to be voided.
 
