@@ -1,9 +1,11 @@
 package stripe
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -20,7 +22,7 @@ type Stripe struct {
 	webhookSecret string
 	live          bool // from the key's prefix, see isLiveKey
 	// account is the shop's Connect account (acct_…), or "" for a pasted
-	// key. Connect 3 (MV-98) sends every call on its behalf.
+	// key. The client's backends add it to every call (onAccount).
 	account string
 }
 
@@ -45,12 +47,92 @@ func NewFactory(platformKey, connectWebhookSecret string) payment.Factory {
 			return nil, errors.New("stripe platform key not configured")
 		}
 		return &Stripe{
-			client:        stripeapi.NewClient(platformKey, stripeapi.WithBackends(quietBackends)),
+			client:        stripeapi.NewClient(platformKey, stripeapi.WithBackends(accountBackends(quietBackends, c.ProviderAccountID))),
 			webhookSecret: connectWebhookSecret,
 			live:          isLiveKey(platformKey),
 			account:       c.ProviderAccountID,
 		}, nil
 	}
+}
+
+// accountBackends sends every request on behalf of the shop's account (the
+// Stripe-Account header): direct charges, so the shop is the seller and the
+// money lands in its balance. Set here, once, so no call can forget it and
+// take a payment into the platform's own account.
+func accountBackends(b *stripeapi.Backends, account string) *stripeapi.Backends {
+	on := func(inner stripeapi.Backend) stripeapi.Backend { return onAccount{inner, account} }
+	return &stripeapi.Backends{API: on(b.API), Connect: on(b.Connect), Uploads: on(b.Uploads), MeterEvents: on(b.MeterEvents)}
+}
+
+// onAccount adds the shop's account to each request. A request without
+// params can't carry it, so it's refused rather than sent as the platform.
+type onAccount struct {
+	inner   stripeapi.Backend
+	account string
+}
+
+var errNoParams = errors.New("stripe: request without params can't name the shop's account")
+
+func (b onAccount) params(p *stripeapi.Params) error {
+	if p == nil {
+		return errNoParams
+	}
+	p.SetStripeAccount(b.account)
+	return nil
+}
+
+func (b onAccount) Call(method, path, key string, params stripeapi.ParamsContainer, v stripeapi.LastResponseSetter) error {
+	if params == nil { // stripe-go always sends params; refuse if not
+		return errNoParams
+	}
+	if err := b.params(params.GetParams()); err != nil {
+		return err
+	}
+	return b.inner.Call(method, path, key, params, v)
+}
+
+func (b onAccount) CallStreaming(method, path, key string, params stripeapi.ParamsContainer, v stripeapi.StreamingLastResponseSetter) error {
+	if params == nil { // stripe-go always sends params; refuse if not
+		return errNoParams
+	}
+	if err := b.params(params.GetParams()); err != nil {
+		return err
+	}
+	return b.inner.CallStreaming(method, path, key, params, v)
+}
+
+func (b onAccount) CallRaw(method, path, key string, body []byte, params *stripeapi.Params, v stripeapi.LastResponseSetter) error {
+	if err := b.params(params); err != nil {
+		return err
+	}
+	return b.inner.CallRaw(method, path, key, body, params, v)
+}
+
+func (b onAccount) CallMultipart(method, path, key, boundary string, body *bytes.Buffer, params *stripeapi.Params, v stripeapi.LastResponseSetter) error {
+	if err := b.params(params); err != nil {
+		return err
+	}
+	return b.inner.CallMultipart(method, path, key, boundary, body, params, v)
+}
+
+func (b onAccount) SetMaxNetworkRetries(n int64) { b.inner.SetMaxNetworkRetries(n) }
+
+// fail turns a Stripe error into ours. On a Connect account a 401 or 403 is
+// about our platform key, not the shop, so it must not turn the shop's card
+// payments off: it stays a plain error, retried and alerted as a failed job.
+// Only account_invalid means the shop disconnected us (PAY-28 "revoked").
+func (s *Stripe) fail(op string, err error) error {
+	var se *stripeapi.Error
+	if s.account == "" || !errors.As(err, &se) {
+		return stripeError(op, err)
+	}
+	if se.Code == stripeapi.ErrorCodeAccountInvalid {
+		return fmt.Errorf("stripe: %s: %s: %w", op, se.Code, payment.ErrInvalidCredentials)
+	}
+	if se.HTTPStatusCode == http.StatusUnauthorized || se.HTTPStatusCode == http.StatusForbidden {
+		return fmt.Errorf("stripe: %s: platform key refused (%d): %s", op, se.HTTPStatusCode, se.Msg)
+	}
+	return stripeError(op, err)
 }
 
 func New(c payment.Credentials) (payment.Provider, error) {
@@ -82,7 +164,7 @@ func (s *Stripe) CreateSession(ctx context.Context, in payment.SessionInput) (pa
 
 	result, err := s.client.V1CheckoutSessions.Create(ctx, param)
 	if err != nil {
-		return payment.Session{}, stripeError(opCreateSession, err)
+		return payment.Session{}, s.fail(opCreateSession, err)
 	}
 
 	return payment.Session{
@@ -142,7 +224,7 @@ func (s *Stripe) CheckSession(ctx context.Context, sessionID string) (payment.Ev
 	params.AddExpand("payment_intent") // otherwise only its id comes back
 	cs, err := s.client.V1CheckoutSessions.Retrieve(ctx, sessionID, params)
 	if err != nil {
-		return payment.Event{}, false, stripeError(opCheckSession, err)
+		return payment.Event{}, false, s.fail(opCheckSession, err)
 	}
 	pi := cs.PaymentIntent // nil until the customer has tried to pay
 
@@ -191,7 +273,7 @@ func (s *Stripe) Capture(ctx context.Context, ref string, amount int64, idemKey 
 	param.SetIdempotencyKey(idemKey)
 	_, err := s.client.V1PaymentIntents.Capture(ctx, ref, param)
 	if err != nil {
-		return stripeError(opCapture, err)
+		return s.fail(opCapture, err)
 	}
 	return nil
 }
@@ -204,7 +286,7 @@ func (s *Stripe) Void(ctx context.Context, ref string, idemKey string) error {
 		return nil // nothing left to release
 	}
 	if err != nil {
-		return stripeError(opVoid, err)
+		return s.fail(opVoid, err)
 	}
 	return nil
 }
@@ -217,7 +299,7 @@ func (s *Stripe) Refund(ctx context.Context, ref string, amount int64, idemKey s
 	param.SetIdempotencyKey(idemKey)
 	result, err := s.client.V1Refunds.Create(ctx, param)
 	if err != nil {
-		return "", stripeError(opRefund, err)
+		return "", s.fail(opRefund, err)
 	}
 	return result.ID, nil
 }

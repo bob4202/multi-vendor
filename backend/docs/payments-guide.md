@@ -516,10 +516,17 @@ The pasted-key method below still works until it is removed in Connect 5 (MV-100
 2. Look for the vendor's Connect row. `active`: 409, nothing to do. `connecting` or `invalid`: reuse its Stripe account.
 3. None, or only `disabled` ones: reuse the old Stripe account if there is one, else create a Standard account with the idempotency key `connect-account-{vendor_id}`. Insert a `connecting` row and commit.
 4. Create an Account Link to `{PORTAL_BASE_URL}/vendor/payments/stripe/return` (or `/refresh` when it expires). The paths are fixed in code, never taken from the request.
+5. If Stripe answers `account_invalid`, the shop disconnected us in Stripe and that account is gone for good. Turn its rows off (`DisableLostConnectAccount`), create a new account with the key `connect-account-{vendor_id}-{lost acct}` (the plain key would get the lost account back for 24 hours), and make the link for that.
 
 Step 3 calls Stripe while the lock is held. That breaks the "no provider call in a transaction" rule on purpose: an advisory lock holds no rows, and making an account is not a charge. If the commit fails after Stripe made the account, the retry sends the same idempotency key and gets the same account back.
 
 The row stays `connecting` until Stripe's `account.updated` event says the account can take payments (Connect 4, MV-99). Coming back to the return page proves nothing.
+
+### Payments on the shop's account (MV-98)
+
+A Connect account's provider uses the platform key, and every request carries the shop's `Stripe-Account` header ("direct charges": the shop is the seller, the money lands in its balance, no platform fee). The header is added once, in the client's backends (`accountBackends` in `internal/payment/stripe/stripe.go`), not in each call, so a new call can't forget it. A request with no params can't carry it and is refused. `TestConnectCallsNameTheShop` checks checkout, check-session, capture, void and refund.
+
+"Key revoked" (PAY-28) on a Connect account: only Stripe's `account_invalid` error means the shop disconnected us, and marks the account `invalid`. A 401 or 403 without it is our platform key, so it stays a plain error: the job retries and admins get the failed-job email, and no shop's card payments are turned off.
 
 ### Connecting a vendor's Stripe account
 

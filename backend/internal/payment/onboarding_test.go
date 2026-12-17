@@ -3,6 +3,7 @@ package payment_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -25,7 +26,8 @@ type fakeOnboarder struct {
 	creates  int
 	byKey    map[string]string
 	failNext bool
-	returns  []string // return URLs given to OnboardingLink
+	returns  []string        // return URLs given to OnboardingLink
+	lost     map[string]bool // accounts that disconnected us in Stripe
 }
 
 func (f *fakeOnboarder) CreateAccount(_ context.Context, idemKey string) (string, bool, error) {
@@ -49,6 +51,9 @@ func (f *fakeOnboarder) OnboardingLink(_ context.Context, accountID, returnURL, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.returns = append(f.returns, returnURL)
+	if f.lost[accountID] {
+		return "", time.Time{}, fmt.Errorf("account_invalid: %w", payment.ErrAccountLost)
+	}
 	return "https://connect.stripe.com/setup/" + accountID, time.Now().Add(5 * time.Minute), nil
 }
 
@@ -80,7 +85,7 @@ func TestStripeOnboarding(t *testing.T) {
 	}
 	vendor := v.ID
 
-	fake := &fakeOnboarder{byKey: map[string]string{}}
+	fake := &fakeOnboarder{byKey: map[string]string{}, lost: map[string]bool{}}
 	svc := testService(t, pool, "development").WithOnboarding(fake, "https://portal.example.test/")
 
 	rows := func() (n int, acct string) {
@@ -157,5 +162,37 @@ func TestStripeOnboarding(t *testing.T) {
 	n, again := rows()
 	if fake.creates != 1 || n != 1 || again != acct {
 		t.Errorf("reconnect: %d Stripe accounts, %d rows, account %s; want 1, 1, %s", fake.creates, n, again, acct)
+	}
+
+	// The shop disconnects us in Stripe, and a payment call marks the
+	// account invalid. Reconnect: a new Stripe account, never the lost one.
+	fake.lost[acct] = true
+	if _, err := pool.Exec(ctx, `UPDATE vendor_payment_accounts SET status = 'invalid' WHERE vendor_id = $1 AND status = 'connecting'`, vendor); err != nil {
+		t.Fatal(err)
+	}
+	link, err := svc.StartStripeOnboarding(ctx, vendor, uuid.Nil)
+	if err != nil {
+		t.Fatalf("reconnect after a lost account: %v", err)
+	}
+	n, fresh := rows()
+	if fake.creates != 2 || n != 1 || fresh == acct || !strings.HasSuffix(link.URL, fresh) {
+		t.Fatalf("after a lost account: %d Stripe accounts, %d connecting rows, account %s (lost %s), link %s",
+			fake.creates, n, fresh, acct, link.URL)
+	}
+	var lostLeft int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM vendor_payment_accounts
+		WHERE vendor_id = $1 AND provider_account_id = $2 AND status <> 'disabled'`, vendor, acct).Scan(&lostLeft); err != nil {
+		t.Fatal(err)
+	}
+	if lostLeft != 0 {
+		t.Errorf("%d rows still offer the lost account", lostLeft)
+	}
+
+	// The next click reuses the new account.
+	if _, err := svc.StartStripeOnboarding(ctx, vendor, uuid.Nil); err != nil {
+		t.Fatal(err)
+	}
+	if n, again := rows(); fake.creates != 2 || n != 1 || again != fresh {
+		t.Errorf("next click: %d Stripe accounts, %d rows, account %s; want 2, 1, %s", fake.creates, n, again, fresh)
 	}
 }

@@ -2,6 +2,8 @@ package stripe
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	stripeapi "github.com/stripe/stripe-go/v87"
@@ -48,6 +50,10 @@ func (o *Onboarder) OnboardingLink(ctx context.Context, accountID, returnURL, re
 		ReturnURL:  stripeapi.String(returnURL),
 		RefreshURL: stripeapi.String(refreshURL),
 	})
+	var se *stripeapi.Error
+	if errors.As(err, &se) && se.Code == stripeapi.ErrorCodeAccountInvalid {
+		return "", time.Time{}, fmt.Errorf("stripe: %s: %w", opOnboardingLink, payment.ErrAccountLost)
+	}
 	if err != nil {
 		return "", time.Time{}, stripeError(opOnboardingLink, err)
 	}

@@ -373,6 +373,27 @@ func (q *Queries) CreateVendorPaymentAccount(ctx context.Context, arg CreateVend
 	return id, err
 }
 
+const disableLostConnectAccount = `-- name: DisableLostConnectAccount :exec
+UPDATE vendor_payment_accounts
+SET status = 'disabled'
+WHERE vendor_id = $1
+  AND provider_account_id = $2
+  AND status IN ('connecting', 'invalid')
+`
+
+type DisableLostConnectAccountParams struct {
+	VendorID          uuid.UUID `json:"vendor_id"`
+	ProviderAccountID *string   `json:"provider_account_id"`
+}
+
+// Stripe says we can't reach this account any more (the shop disconnected
+// us), so it stops showing and is never offered again. Its held payments
+// still finish or fail as usual.
+func (q *Queries) DisableLostConnectAccount(ctx context.Context, arg DisableLostConnectAccountParams) error {
+	_, err := q.db.Exec(ctx, disableLostConnectAccount, arg.VendorID, arg.ProviderAccountID)
+	return err
+}
+
 const enqueuePaymentJob = `-- name: EnqueuePaymentJob :execrows
 
 INSERT INTO payment_jobs (payment_id, kind, amount, reason, requested_by)

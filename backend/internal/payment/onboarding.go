@@ -20,7 +20,8 @@ type Onboarder interface {
 	// CreateAccount makes the shop's Stripe account. The same idemKey
 	// returns the same account, so a retry never makes a second one.
 	CreateAccount(ctx context.Context, idemKey string) (accountID string, live bool, err error)
-	// OnboardingLink is a single-use link to Stripe's sign-up pages.
+	// OnboardingLink is a single-use link to Stripe's sign-up pages. It
+	// returns ErrAccountLost when we no longer have access to the account.
 	OnboardingLink(ctx context.Context, accountID, returnURL, refreshURL string) (url string, expiresAt time.Time, err error)
 }
 
@@ -39,6 +40,10 @@ const (
 
 // ErrOnboardingOff: this server has no Stripe Connect set up (answer 404).
 var ErrOnboardingOff = errors.New("stripe onboarding is not enabled")
+
+// ErrAccountLost: the shop disconnected the platform in Stripe, so we can't
+// reach its account any more. Sign-up starts again with a new account.
+var ErrAccountLost = errors.New("stripe account no longer reachable")
 
 // ErrAlreadyConnected: the vendor's Stripe account already takes payments
 // (answer 409). Nothing to sign up for.
@@ -60,12 +65,22 @@ func (s *Service) StartStripeOnboarding(ctx context.Context, vendorID, userID uu
 	if s.onboarder == nil || s.portalBaseURL == "" {
 		return OnboardingLink{}, ErrOnboardingOff
 	}
-	accountID, err := s.connectAccountFor(ctx, vendorID, userID)
+	accountID, err := s.connectAccountFor(ctx, vendorID, userID, "")
 	if err != nil {
 		return OnboardingLink{}, err
 	}
-	url, expiresAt, err := s.onboarder.OnboardingLink(ctx, accountID,
-		s.portalBaseURL+stripeReturnPath, s.portalBaseURL+stripeRefreshPath)
+	link := func() (string, time.Time, error) {
+		return s.onboarder.OnboardingLink(ctx, accountID,
+			s.portalBaseURL+stripeReturnPath, s.portalBaseURL+stripeRefreshPath)
+	}
+	url, expiresAt, err := link()
+	if errors.Is(err, ErrAccountLost) {
+		// The shop cut us off in Stripe: that account is gone for good.
+		if accountID, err = s.connectAccountFor(ctx, vendorID, userID, accountID); err != nil {
+			return OnboardingLink{}, err
+		}
+		url, expiresAt, err = link()
+	}
 	if err != nil {
 		return OnboardingLink{}, fmt.Errorf("stripe onboarding: link: %w: %w", ErrProviderUnavailable, err)
 	}
@@ -74,13 +89,15 @@ func (s *Service) StartStripeOnboarding(ctx context.Context, vendorID, userID uu
 
 // connectAccountFor returns the vendor's Stripe account id, making the
 // account and its 'connecting' row if needed. A per-vendor lock makes a
-// second click wait for the first and then reuse its account.
+// second click wait for the first and then reuse its account. lost is an
+// account Stripe says we can't reach any more ("" = none): it's never
+// reused, and its rows are turned off.
 //
 // This breaks the service's "no provider call in a transaction" rule on
 // purpose: the lock holds no rows, and making an account isn't a charge.
 // If the commit fails after Stripe made the account, the retry sends the
 // same idempotency key and gets the same account back.
-func (s *Service) connectAccountFor(ctx context.Context, vendorID, userID uuid.UUID) (string, error) {
+func (s *Service) connectAccountFor(ctx context.Context, vendorID, userID uuid.UUID, lost string) (string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -96,22 +113,35 @@ func (s *Service) connectAccountFor(ctx context.Context, vendorID, userID uuid.U
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", fmt.Errorf("stripe onboarding: find account: %w", err)
 	}
+	reusable := found && existing.ProviderAccountID != lost
 	switch {
-	case found && existing.Status == "active":
+	case reusable && existing.Status == "active":
 		return "", ErrAlreadyConnected
-	case found && existing.Status != "disabled":
+	case reusable && existing.Status != "disabled":
 		// Sign-up not finished, or Stripe turned it off: same account,
-		// new link.
+		// new link. (Also when another click already replaced lost.)
 		return existing.ProviderAccountID, nil
 	}
 
 	// No unfinished account: reuse the one the owner turned off before,
-	// else ask Stripe for a new one.
+	// else ask Stripe for a new one. After a lost account the key names
+	// it, or Stripe would hand the lost account back for 24 hours.
 	accountID, live := existing.ProviderAccountID, existing.Live
-	if !found {
-		accountID, live, err = s.onboarder.CreateAccount(ctx, "connect-account-"+vendorID.String())
+	if !reusable {
+		key := "connect-account-" + vendorID.String()
+		if lost != "" {
+			key += "-" + lost
+		}
+		accountID, live, err = s.onboarder.CreateAccount(ctx, key)
 		if err != nil {
 			return "", fmt.Errorf("stripe onboarding: create account: %w: %w", ErrProviderUnavailable, err)
+		}
+	}
+	if lost != "" {
+		if err := q.DisableLostConnectAccount(ctx, db.DisableLostConnectAccountParams{
+			VendorID: vendorID, ProviderAccountID: &lost,
+		}); err != nil {
+			return "", fmt.Errorf("stripe onboarding: retire lost account: %w", err)
 		}
 	}
 	if err := q.CreateVendorConnectAccount(ctx, db.CreateVendorConnectAccountParams{

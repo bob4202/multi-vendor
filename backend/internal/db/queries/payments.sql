@@ -94,6 +94,16 @@ WHERE vendor_id = sqlc.arg(vendor_id)
 ORDER BY (status <> 'disabled') DESC, created_at DESC
 LIMIT 1;
 
+-- name: DisableLostConnectAccount :exec
+-- Stripe says we can't reach this account any more (the shop disconnected
+-- us), so it stops showing and is never offered again. Its held payments
+-- still finish or fail as usual.
+UPDATE vendor_payment_accounts
+SET status = 'disabled'
+WHERE vendor_id = sqlc.arg(vendor_id)
+  AND provider_account_id = sqlc.arg(provider_account_id)
+  AND status IN ('connecting', 'invalid');
+
 -- name: CreateVendorConnectAccount :exec
 -- Stripe sign-up started. It stays 'connecting' until Stripe says the
 -- shop can take payments (MV-99).
