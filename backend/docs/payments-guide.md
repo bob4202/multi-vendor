@@ -502,7 +502,7 @@ Two writers report each refund: the refund job (after `provider.Refund` returns 
 
 ### Stripe Connect settings (MV-11)
 
-We are moving from each shop pasting its own key to Stripe Connect (Standard accounts, direct charges: the shop stays the seller).
+We are moving from each shop pasting its own key to Stripe Connect (direct charges: the shop stays the seller). Accounts are made with Stripe's Accounts v2 API, because Stripe refuses new Connect accounts on v1: `dashboard: full`, the shop pays Stripe's fees and its own losses (`fees_collector` and `losses_collector` are `stripe`), with the merchant `card_payments` capability. That is what v1 called a Standard account. Payments still use the v1 APIs with the shop's `Stripe-Account` header.
 The platform has one key (`STRIPE_SECRET_KEY`) and one webhook secret (`STRIPE_CONNECT_WEBHOOK_SECRET`).
 Both are checked at startup when `PAYMENT_PROVIDERS` includes stripe, and production refuses a test key.
 Each shop's Stripe account id (`acct_...`) is stored on its `vendor_payment_accounts` row (`provider_account_id`).
@@ -514,7 +514,7 @@ The pasted-key method below still works until it is removed in Connect 5 (MV-100
 
 1. Take a per-vendor lock (`pg_advisory_xact_lock`), so a second click waits for the first.
 2. Look for the vendor's Connect row. `active`: 409, nothing to do. `connecting` or `invalid`: reuse its Stripe account.
-3. None, or only `disabled` ones: reuse the old Stripe account if there is one, else create a Standard account with the idempotency key `connect-account-{vendor_id}`. Insert a `connecting` row and commit.
+3. None, or only `disabled` ones: reuse the old Stripe account if there is one, else create the account (Accounts v2) with the idempotency key `connect-account-{vendor_id}`. Insert a `connecting` row and commit.
 4. Create an Account Link to `{PORTAL_BASE_URL}/vendor/payments/stripe/return` (or `/refresh` when it expires). The paths are fixed in code, never taken from the request.
 5. If Stripe answers `account_invalid`, the shop disconnected us in Stripe and that account is gone for good. Turn its rows off (`DisableLostConnectAccount`), create a new account with the key `connect-account-{vendor_id}-{lost acct}` (the plain key would get the lost account back for 24 hours), and make the link for that.
 

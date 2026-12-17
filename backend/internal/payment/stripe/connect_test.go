@@ -153,3 +153,15 @@ func TestOnboardingLinkLostAccount(t *testing.T) {
 		}
 	}
 }
+
+// Stripe refuses new Connect accounts on v1; this is the v2 shape agreed
+// for MV-11: a merchant the shop owns, which pays its own fees and losses.
+func TestAccountParams(t *testing.T) {
+	p := accountParams()
+	if *p.Dashboard != "full" || *p.Identity.Country != "gb" ||
+		*p.Defaults.Responsibilities.FeesCollector != "stripe" ||
+		*p.Defaults.Responsibilities.LossesCollector != "stripe" ||
+		!*p.Configuration.Merchant.Capabilities.CardPayments.Requested {
+		t.Errorf("account params = %+v", p)
+	}
+}

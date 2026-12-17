@@ -37,24 +37,55 @@ func NewOnboarder(platformKey, connectWebhookSecret string) *Onboarder {
 	}
 }
 
-// CreateAccount makes a Standard account: the shop owns it and its money,
-// and signs in to its own Stripe dashboard. Stripe asks for the details.
+// CreateAccount makes the shop's account with Stripe's Accounts v2 (Stripe
+// refuses new Connect accounts on v1). It's what v1 called a Standard
+// account: the shop owns it and its money, signs in to its own Stripe
+// dashboard, and pays Stripe's fees and its own losses. Stripe asks for
+// the details on its sign-up pages.
 func (o *Onboarder) CreateAccount(ctx context.Context, idemKey string) (string, bool, error) {
-	params := &stripeapi.AccountCreateParams{Type: stripeapi.String("standard")}
+	params := accountParams()
 	params.SetIdempotencyKey(idemKey)
-	acct, err := o.client.V1Accounts.Create(ctx, params)
+	acct, err := o.client.V2CoreAccounts.Create(ctx, params)
 	if err != nil {
 		return "", false, stripeError(opCreateAccount, err)
 	}
 	return acct.ID, o.live, nil
 }
 
+// accountParams is kept apart from CreateAccount so a test can check it
+// without calling Stripe.
+func accountParams() *stripeapi.V2CoreAccountCreateParams {
+	return &stripeapi.V2CoreAccountCreateParams{
+		Dashboard: stripeapi.String("full"),
+		Identity:  &stripeapi.V2CoreAccountCreateIdentityParams{Country: stripeapi.String("gb")},
+		Defaults: &stripeapi.V2CoreAccountCreateDefaultsParams{
+			Responsibilities: &stripeapi.V2CoreAccountCreateDefaultsResponsibilitiesParams{
+				FeesCollector:   stripeapi.String("stripe"), // the shop pays Stripe's fees
+				LossesCollector: stripeapi.String("stripe"), // not the platform
+			},
+		},
+		Configuration: &stripeapi.V2CoreAccountCreateConfigurationParams{
+			Merchant: &stripeapi.V2CoreAccountCreateConfigurationMerchantParams{
+				Capabilities: &stripeapi.V2CoreAccountCreateConfigurationMerchantCapabilitiesParams{
+					CardPayments: &stripeapi.V2CoreAccountCreateConfigurationMerchantCapabilitiesCardPaymentsParams{
+						Requested: stripeapi.Bool(true),
+					},
+				},
+			},
+		},
+	}
+}
+
 func (o *Onboarder) OnboardingLink(ctx context.Context, accountID, returnURL, refreshURL string) (string, time.Time, error) {
-	link, err := o.client.V1AccountLinks.Create(ctx, &stripeapi.AccountLinkCreateParams{
-		Account:    stripeapi.String(accountID),
-		Type:       stripeapi.String("account_onboarding"),
-		ReturnURL:  stripeapi.String(returnURL),
-		RefreshURL: stripeapi.String(refreshURL),
+	link, err := o.client.V2CoreAccountLinks.Create(ctx, &stripeapi.V2CoreAccountLinkCreateParams{
+		Account: stripeapi.String(accountID),
+		UseCase: &stripeapi.V2CoreAccountLinkCreateUseCaseParams{
+			Type: stripeapi.String("account_onboarding"),
+			AccountOnboarding: &stripeapi.V2CoreAccountLinkCreateUseCaseAccountOnboardingParams{
+				ReturnURL:  stripeapi.String(returnURL),
+				RefreshURL: stripeapi.String(refreshURL),
+			},
+		},
 	})
 	var se *stripeapi.Error
 	if errors.As(err, &se) && se.Code == stripeapi.ErrorCodeAccountInvalid {
@@ -63,7 +94,7 @@ func (o *Onboarder) OnboardingLink(ctx context.Context, accountID, returnURL, re
 	if err != nil {
 		return "", time.Time{}, stripeError(opOnboardingLink, err)
 	}
-	return link.URL, time.Unix(link.ExpiresAt, 0).UTC(), nil
+	return link.URL, link.ExpiresAt.UTC(), nil
 }
 
 // connectWebhookEvents: what the platform's one Connect webhook must

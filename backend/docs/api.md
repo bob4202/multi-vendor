@@ -336,7 +336,7 @@ GET    /v1/vendor/payments     (view_payments: owner, manager)
   can take payments, never because the owner came back from Stripe.
 POST   /v1/vendor/payments/stripe/onboarding   (manage_payments: owner only), no body
   → 200 { "url": "https://connect.stripe.com/…", "expires_at": "…" }
-  Makes the vendor's Stripe account (Standard) if it has none, then a fresh,
+  Makes the vendor's Stripe account (Accounts v2, full dashboard) if it has none, then a fresh,
   single-use sign-up link. A second click, or a reconnect after DELETE,
   reuses the same Stripe account. Stripe sends the owner back to
   {PORTAL_BASE_URL}/vendor/payments/stripe/return, or
