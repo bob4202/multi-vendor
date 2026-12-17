@@ -2,8 +2,11 @@ package stripe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"time"
 
 	stripeapi "github.com/stripe/stripe-go/v87"
@@ -18,16 +21,19 @@ const (
 
 var _ payment.Onboarder = (*Onboarder)(nil)
 
-// Onboarder signs shops up for Stripe Connect with the platform's key.
+// Onboarder is the platform's side of Stripe Connect: signing shops up
+// with the platform's key, and reading the one Connect webhook.
 type Onboarder struct {
-	client *stripeapi.Client
-	live   bool
+	client        *stripeapi.Client
+	live          bool
+	webhookSecret string // STRIPE_CONNECT_WEBHOOK_SECRET
 }
 
-func NewOnboarder(platformKey string) *Onboarder {
+func NewOnboarder(platformKey, connectWebhookSecret string) *Onboarder {
 	return &Onboarder{
-		client: stripeapi.NewClient(platformKey, stripeapi.WithBackends(quietBackends)),
-		live:   isLiveKey(platformKey),
+		client:        stripeapi.NewClient(platformKey, stripeapi.WithBackends(quietBackends)),
+		live:          isLiveKey(platformKey),
+		webhookSecret: connectWebhookSecret,
 	}
 }
 
@@ -58,4 +64,52 @@ func (o *Onboarder) OnboardingLink(ctx context.Context, accountID, returnURL, re
 		return "", time.Time{}, stripeError(opOnboardingLink, err)
 	}
 	return link.URL, time.Unix(link.ExpiresAt, 0).UTC(), nil
+}
+
+// connectWebhookEvents: what the platform's one Connect webhook must
+// subscribe to, set in Stripe's dashboard ("Events on connected accounts").
+// The payment events plus the two account events. Adding one? Add its case
+// to ParseConnectWebhook or paymentEvent too.
+var connectWebhookEvents = append(slices.Clone(webhookEvents),
+	stripeapi.EventTypeAccountUpdated,
+	stripeapi.EventTypeAccountApplicationDeauthorized,
+)
+
+// ParseConnectWebhook checks one event from the platform's Connect webhook
+// with the platform's secret, before anything else is read, then says
+// which shop's account it's from and what it means.
+func (o *Onboarder) ParseConnectWebhook(r *http.Request, body []byte) (payment.ConnectEvent, bool, error) {
+	e, err := verifyWebhook(r, body, o.webhookSecret)
+	if err != nil {
+		return payment.ConnectEvent{}, false, err
+	}
+	if e.Account == "" {
+		return payment.ConnectEvent{}, false, nil // about the platform itself, not a shop
+	}
+	ce := payment.ConnectEvent{ID: e.ID, Account: e.Account}
+
+	switch e.Type {
+	case stripeapi.EventTypeAccountUpdated:
+		var a stripeapi.Account
+		if err := json.Unmarshal(e.Data.Raw, &a); err != nil {
+			return payment.ConnectEvent{}, false, fmt.Errorf("stripe webhook %s: decode account: %w", e.ID, err)
+		}
+		// Ready once Stripe lets the shop take card payments; any other
+		// update (details still missing) changes nothing for us.
+		if !a.ChargesEnabled {
+			return payment.ConnectEvent{}, false, nil
+		}
+		ce.Change = payment.AccountReady
+		return ce, true, nil
+	case stripeapi.EventTypeAccountApplicationDeauthorized:
+		ce.Change = payment.AccountLost // the shop disconnected us in Stripe
+		return ce, true, nil
+	}
+
+	ev, ok, err := paymentEvent(e, body)
+	if err != nil || !ok {
+		return payment.ConnectEvent{}, ok, err
+	}
+	ce.Payment = ev
+	return ce, true, nil
 }

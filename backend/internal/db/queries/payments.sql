@@ -45,12 +45,14 @@ WITH retired AS (
 SELECT count(*) FILTER (WHERE status = 'active') AS active_retired FROM retired;
 
 -- name: ActivateVendorPaymentAccount :one
--- Step 5b. No row = it wasn't 'connecting' or has no webhook yet.
+-- Step 5b. No row = it wasn't 'connecting', or a pasted-key account has no
+-- webhook yet. A Connect account has none of its own: its events come to
+-- the platform's webhook (MV-99).
 UPDATE vendor_payment_accounts
 SET status = 'active', last_error = NULL
 WHERE id = sqlc.arg(id)
   AND status = 'connecting'
-  AND webhook_secret_enc IS NOT NULL
+  AND (webhook_secret_enc IS NOT NULL OR provider_account_id IS NOT NULL)
 RETURNING id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at;
 
 -- name: MarkVendorPaymentAccountInvalid :execrows
@@ -103,6 +105,22 @@ SET status = 'disabled'
 WHERE vendor_id = sqlc.arg(vendor_id)
   AND provider_account_id = sqlc.arg(provider_account_id)
   AND status IN ('connecting', 'invalid');
+
+-- name: ListConnectAccountRowIDs :many
+-- Every row of one Stripe Connect account, any status: a payment event may
+-- be for a payment made before a reconnect. A handful at most.
+-- Index: vendor_payment_accounts_connect_lookup_idx.
+SELECT id FROM vendor_payment_accounts
+WHERE provider = 'stripe' AND provider_account_id = sqlc.arg(provider_account_id)::text;
+
+-- name: GetLatestConnectRow :one
+-- The row a Stripe account event is about: an unfinished or working one
+-- first, else the newest. No row = an account we don't know.
+-- Index: vendor_payment_accounts_connect_lookup_idx.
+SELECT id, vendor_id, status, created_by FROM vendor_payment_accounts
+WHERE provider = 'stripe' AND provider_account_id = sqlc.arg(provider_account_id)::text
+ORDER BY (status <> 'disabled') DESC, created_at DESC
+LIMIT 1;
 
 -- name: CreateVendorConnectAccount :exec
 -- Stripe sign-up started. It stays 'connecting' until Stripe says the
@@ -260,9 +278,11 @@ SELECT * FROM payments WHERE id = sqlc.arg(id) FOR UPDATE;
 -- name: LockPaymentByPaymentRef :one
 -- For refund webhooks, which carry the provider's payment reference (Stripe's
 -- payment intent) but not our payment_id: refunds made in the provider's
--- dashboard have no metadata of ours. Scoped to the account that sent it.
+-- dashboard have no metadata of ours. Scoped to the account rows that sent
+-- it (one, or every row of one Stripe Connect account).
+-- Index: payments_account_payment_ref_idx.
 SELECT * FROM payments
-WHERE payment_account_id = sqlc.arg(payment_account_id) AND payment_ref = sqlc.arg(payment_ref)
+WHERE payment_account_id = ANY(sqlc.arg(payment_account_ids)::uuid[]) AND payment_ref = sqlc.arg(payment_ref)
 ORDER BY created_at DESC
 LIMIT 1
 FOR UPDATE;

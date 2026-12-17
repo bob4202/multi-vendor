@@ -18,7 +18,10 @@ import (
 // It plays the provider's side: Pay or Decline sends a signed webhook
 // through HandleWebhook, the same path Stripe's webhooks take.
 
-const fakeProvider = "fake"
+const (
+	fakeProvider   = "fake"
+	stripeProvider = "stripe" // the only Connect provider
+)
 
 var ErrFakePaymentNotFound = errors.New("fake payment not found")
 

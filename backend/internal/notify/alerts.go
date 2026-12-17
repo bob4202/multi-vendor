@@ -114,8 +114,8 @@ func composeAlert(row db.ClaimDuePaymentAlertsRow) mail.Message {
 	switch {
 	case row.Kind == "account_invalid":
 		subject = "Payment problem: card payments are off for " + row.VendorName
-		what = fmt.Sprintf("The payment provider refused %s's key, so card payments are off.", row.VendorName)
-		todo = "The owner must connect a new key in the vendor portal, Payments page. Card payments are off until then."
+		what = fmt.Sprintf("The payment provider refused access to %s's account, so card payments are off.", row.VendorName)
+		todo = "The owner must reconnect on the Payments page in the vendor portal. Card payments are off until then."
 	case row.Kind == "capture_failed":
 		subject = fmt.Sprintf("Payment problem: couldn't take %s for order %s (%s)", amount, ref, place)
 		what = fmt.Sprintf("We couldn't take %s from the customer's card for order %s, and stopped trying.", amount, ref)
@@ -125,17 +125,17 @@ func composeAlert(row db.ClaimDuePaymentAlertsRow) mail.Message {
 		what = fmt.Sprintf("We couldn't refund %s to the customer for order %s, and stopped trying.", amount, ref)
 		todo = "The customer hasn't had this money back. Check the payment in the payment provider's dashboard, then refund it there or try again from the order page in the vendor portal."
 	case row.Kind == "key_connected":
-		subject = "Payment key connected for " + row.VendorName
-		what = fmt.Sprintf("A payment key was connected for %s in the vendor portal.", row.VendorName)
-		todo = "If this wasn't you, contact us, and revoke the key in the payment provider's dashboard."
+		subject = "Card payments connected for " + row.VendorName
+		what = fmt.Sprintf("Card payments were connected for %s.", row.VendorName)
+		todo = "If this wasn't you, contact us, and check your account in the payment provider's dashboard."
 	case row.Kind == "key_changed":
-		subject = "Payment key changed for " + row.VendorName
-		what = fmt.Sprintf("The payment key for %s was changed in the vendor portal.", row.VendorName)
-		todo = "If this wasn't you, contact us, and revoke the new key in the payment provider's dashboard."
+		subject = "Payment account changed for " + row.VendorName
+		what = fmt.Sprintf("The payment account for %s was changed.", row.VendorName)
+		todo = "If this wasn't you, contact us, and check the new account in the payment provider's dashboard."
 	case row.Kind == "key_removed":
-		subject = "Payment key removed for " + row.VendorName
-		what = fmt.Sprintf("The payment key for %s was removed in the vendor portal, so card payments are off.", row.VendorName)
-		todo = "If this wasn't you, contact us. If it was, connect a new key on the Payments page soon: no branch can take card orders until then."
+		subject = "Card payments turned off for " + row.VendorName
+		what = fmt.Sprintf("Card payments for %s were turned off in the vendor portal.", row.VendorName)
+		todo = "If this wasn't you, contact us. If it was, connect again on the Payments page soon: no branch can take card orders until then."
 	default: // void
 		subject = fmt.Sprintf("Payment problem: couldn't release the card hold for order %s (%s)", ref, place)
 		what = fmt.Sprintf("We couldn't release the hold on the customer's card for order %s, and stopped trying.", ref)

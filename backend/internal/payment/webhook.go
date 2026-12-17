@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -64,13 +65,81 @@ func (s *Service) HandleWebhook(ctx context.Context, providerName string, accoun
 	if !ok {
 		return nil // an event we don't use
 	}
-	return s.applyEvent(ctx, account.ID, account.Provider, ev)
+	return s.applyEvent(ctx, []uuid.UUID{account.ID}, account.Provider, ev)
+}
+
+// HandleConnectWebhook applies one event from the platform's Stripe Connect
+// webhook. The signature is checked before anything is read, so nobody can
+// make us look up accounts with a made-up event. Events for an account we
+// don't know, duplicates and events we don't use return nil (answer 200),
+// so Stripe stops sending them.
+func (s *Service) HandleConnectWebhook(ctx context.Context, r *http.Request, body []byte) error {
+	if s.onboarder == nil {
+		return ErrAccountNotFound
+	}
+	ce, ok, err := s.onboarder.ParseConnectWebhook(r, body)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrBadWebhook, err)
+	}
+	if !ok {
+		return nil
+	}
+	if ce.Change != "" {
+		return s.applyAccountChange(ctx, ce)
+	}
+	// Every row of this Stripe account: the payment may predate a reconnect.
+	rows, err := s.queries.ListConnectAccountRowIDs(ctx, ce.Account)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		s.logger.Warn("connect webhook for unknown account", "event_id", ce.ID)
+		return nil
+	}
+	return s.applyEvent(ctx, rows, stripeProvider, ce.Payment)
+}
+
+// applyAccountChange turns card payments on when Stripe says the shop is
+// ready, and off when the shop disconnected us. Both only act on a change,
+// so a resent event does nothing (and sends no second email).
+func (s *Service) applyAccountChange(ctx context.Context, ce ConnectEvent) error {
+	row, err := s.queries.GetLatestConnectRow(ctx, ce.Account)
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.logger.Warn("connect webhook for unknown account", "event_id", ce.ID, "change", ce.Change)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case ce.Change == AccountReady && row.Status == "connecting":
+		// Same transaction as before: retire the old account, turn this one
+		// on, and email the owners and admins (key_connected/key_changed).
+		_, err := s.activateAccount(ctx, row.VendorID, row.ID, uuid.UUID(row.CreatedBy.Bytes))
+		if errors.Is(err, errNoLongerConnecting) {
+			return nil // the same event, handled at the same moment
+		}
+		if isUniqueViolation(err, "vendor_payment_accounts_provider_account_idx") {
+			// The same Stripe account is on for another vendor: never two.
+			s.logger.Error("connect account already active for another vendor", "event_id", ce.ID, "account_row", row.ID)
+			return nil
+		}
+		return err
+	case ce.Change == AccountLost && row.Status != "disabled":
+		// Held payments can't be captured any more: their jobs fail and the
+		// orders show capture_failed. Stripe releases the holds itself.
+		return s.markAccountInvalid(ctx, row.ID, ErrInvalidCredentials)
+	}
+	return nil // already on, or already off
 }
 
 // applyEvent records the event and applies it in one transaction, with the
 // payment locked. If anything fails, both roll back, so the provider's
 // retry is processed instead of skipped as a duplicate.
-func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerName string, ev Event) error {
+//
+// accountIDs are the account rows that may have sent it: one for a shop's
+// own webhook, every row of the Stripe account for Connect.
+func (s *Service) applyEvent(ctx context.Context, accountIDs []uuid.UUID, providerName string, ev Event) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -83,8 +152,8 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 		// A refund made in the provider's dashboard carries no payment_id
 		// of ours, only the provider's payment reference.
 		p, err = q.LockPaymentByPaymentRef(ctx, db.LockPaymentByPaymentRefParams{
-			PaymentAccountID: accountID,
-			PaymentRef:       &ev.PaymentRef,
+			PaymentAccountIds: accountIDs,
+			PaymentRef:        &ev.PaymentRef,
 		})
 	} else {
 		p, err = q.LockPayment(ctx, ev.PaymentID)
@@ -94,9 +163,9 @@ func (s *Service) applyEvent(ctx context.Context, accountID uuid.UUID, providerN
 		return err
 	}
 	// Only the account a payment was made with can change it.
-	if found && p.PaymentAccountID != accountID {
+	if found && !slices.Contains(accountIDs, p.PaymentAccountID) {
 		s.logger.Warn("payment webhook from another account ignored",
-			"payment_id", p.ID, "account_id", accountID, "event_id", ev.ID)
+			"payment_id", p.ID, "account_ids", accountIDs, "event_id", ev.ID)
 		found = false
 	}
 	// Store an event only once it's applied. Stripe sends every event to

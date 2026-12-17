@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+
 	"ecommerce/backend/internal/db"
 )
 
@@ -79,7 +81,7 @@ func (s *Service) reconcilePayment(ctx context.Context, row db.ListPaymentsToRec
 	if !ok {
 		return nil // still open: the customer can still pay
 	}
-	if err := s.applyEvent(ctx, row.PaymentAccountID, row.Provider, ev); err != nil {
+	if err := s.applyEvent(ctx, []uuid.UUID{row.PaymentAccountID}, row.Provider, ev); err != nil {
 		return err
 	}
 	s.logger.Info("payment reconciled without its webhook",
