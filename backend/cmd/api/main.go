@@ -133,18 +133,19 @@ func run(logger *slog.Logger) error {
 	go payments.RunReconcile(ctx) // card payments whose webhook never came
 
 	router := httpapi.NewRouter(httpapi.Deps{
-		Queries:   queries,
-		Engine:    engine,
-		SecretBox: secretBox,
-		Orders:    orders,
-		Portal:    portal.NewService(pool).WithCollectionWindow(cfg.CollectionWindow),
-		Platform:  platform.NewService(pool),
-		Customers: customer.NewService(pool, mailer, logger),
-		Events:    hub,
-		Push:      pusher,
-		AdminKey:  cfg.AdminAPIKey,
-		Logger:    logger,
-		Payments:  payments,
+		Queries:       queries,
+		Engine:        engine,
+		SecretBox:     secretBox,
+		Orders:        orders,
+		Portal:        portal.NewService(pool).WithCollectionWindow(cfg.CollectionWindow),
+		Platform:      platform.NewService(pool),
+		Customers:     customer.NewService(pool, mailer, logger),
+		Events:        hub,
+		Push:          pusher,
+		AdminKey:      cfg.AdminAPIKey,
+		StorefrontKey: cfg.StorefrontAPIKey,
+		Logger:        logger,
+		Payments:      payments,
 	})
 	httpServer := &http.Server{Addr: cfg.HTTPAddr, Handler: router}
 

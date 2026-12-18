@@ -16,7 +16,7 @@ export type AttentionKind =
   | "invite_expired"
   | "invite_pending"
   | "no_store_details"
-  | "no_storefront_key"
+  | "no_storefront_url"
   | "never_synced"
 
 export interface AttentionItem {
@@ -68,7 +68,7 @@ export interface AdminVendorBranch {
   name: string
   host: string
   is_active: boolean
-  storefront_api_key_prefix: string | null
+  storefront_url: string | null // the shop's web address; none = not live
   has_store_details: boolean
   last_sync_at: string | null
   last_sync_status: "success" | "error" | null
@@ -103,9 +103,10 @@ export interface AdminBranch {
   is_active: boolean
   allowed_secondary_department_uuids: string[]
   allowed_product_refs: string[]
-  storefront_api_key_prefix: string | null
   vendor_id: string
-  storefront_url: string | null // base URL for links in customer emails
+  // The shop's web address: customers shop there (one app serves every
+  // shop, by address), and order emails link to it.
+  storefront_url: string | null
 }
 
 export interface BranchInput {
@@ -123,9 +124,4 @@ export interface BranchInput {
 export interface Invite {
   token: string
   expires_at: string
-}
-
-export interface StorefrontKey {
-  api_key: string
-  prefix: string
 }

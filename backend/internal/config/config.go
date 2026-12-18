@@ -12,10 +12,13 @@ import (
 )
 
 type Config struct {
-	DatabaseURL   string
-	HTTPAddr      string
-	AdminAPIKey   string
-	EncryptionKey string // base64, 32 bytes decoded - used to encrypt branch API keys at rest
+	DatabaseURL string
+	HTTPAddr    string
+	AdminAPIKey string
+	// STOREFRONT_API_KEY: the one key the storefront app uses for every
+	// store; it names the store with X-Store-Host.
+	StorefrontAPIKey string
+	EncryptionKey    string // base64, 32 bytes decoded - used to encrypt branch API keys at rest
 	// InventoryProviders are the inventory systems branches may sync from
 	// (INVENTORY_PROVIDERS, comma-separated, e.g. "connect"). Each branch
 	// picks one in the admin side. "fake" is for local development only.
@@ -79,6 +82,7 @@ func Load() (Config, error) {
 		DatabaseURL:         os.Getenv("DATABASE_URL"),
 		HTTPAddr:            getEnvDefault("HTTP_ADDR", ":8080"),
 		AdminAPIKey:         os.Getenv("ADMIN_API_KEY"),
+		StorefrontAPIKey:    strings.TrimSpace(os.Getenv("STOREFRONT_API_KEY")),
 		EncryptionKey:       os.Getenv("APP_ENCRYPTION_KEY"),
 		InventoryProviders:  parseProviderList(os.Getenv("INVENTORY_PROVIDERS")),
 		InventoryConnectURL: os.Getenv("INVENTORY_CONNECT_URL"),
@@ -115,6 +119,9 @@ func Load() (Config, error) {
 	}
 	if cfg.AdminAPIKey == "" {
 		return cfg, fmt.Errorf("ADMIN_API_KEY is required")
+	}
+	if len(cfg.StorefrontAPIKey) < 32 {
+		return cfg, fmt.Errorf("STOREFRONT_API_KEY is required, at least 32 characters (e.g. `openssl rand -hex 32`)")
 	}
 	if cfg.EncryptionKey == "" {
 		return cfg, fmt.Errorf("APP_ENCRYPTION_KEY is required (base64-encoded 32-byte key, e.g. `openssl rand -base64 32`)")

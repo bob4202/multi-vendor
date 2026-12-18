@@ -1,6 +1,5 @@
 "use server"
 
-import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 
 import { adminAPI } from "@/lib/admin/api"
@@ -10,6 +9,7 @@ import {
   safeAdminRedirect,
 } from "@/lib/admin/constants"
 import { runAction } from "@/lib/api-client"
+import { siteOrigin } from "@/lib/site"
 import {
   browserUserAgent,
   clearSessionCookie,
@@ -104,14 +104,7 @@ export interface InviteLink {
 // (e.g. a dedicated vendors.example.com).
 async function inviteLink(invite: Invite): Promise<InviteLink> {
   let origin = process.env.VENDOR_PORTAL_URL?.replace(/\/+$/, "")
-  if (!origin) {
-    const h = await headers()
-    const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000"
-    const proto =
-      h.get("x-forwarded-proto") ??
-      (host.startsWith("localhost") ? "http" : "https")
-    origin = `${proto}://${host}`
-  }
+  if (!origin) origin = await siteOrigin()
   return {
     url: `${origin}/vendor/invite/${invite.token}`,
     expires_at: invite.expires_at,
@@ -144,13 +137,6 @@ export async function reissueInviteAction(vendorId: string, userId: string) {
     async () => inviteLink(await adminAPI.reissueInvite(vendorId, userId)),
     { refresh: false }
   )
-}
-
-// No refresh: the key is shown exactly once.
-export async function issueStorefrontKeyAction(branchId: string) {
-  return runAction(() => adminAPI.issueStorefrontKey(branchId), {
-    refresh: false,
-  })
 }
 
 export async function triggerBranchSyncAction(branchId: string) {

@@ -1,22 +1,10 @@
 import "server-only"
 
-import { headers } from "next/headers"
-
 import { externalAPI } from "@/lib/external-api-service"
+import { siteOrigin } from "@/lib/site"
 
 export type StartPaymentResult =
   { ok: true; redirectUrl: string } | { ok: false; error: string }
-
-// This storefront's own address, from the request, so the API never needs
-// to know where the storefront lives (one deployment per branch).
-async function siteOrigin() {
-  const h = await headers()
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000"
-  const proto =
-    h.get("x-forwarded-proto") ??
-    (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https")
-  return `${proto}://${host}`
-}
 
 // Gets the card payment page for an order. The provider sends the customer
 // back to the order page, with ?payment= saying how they left.

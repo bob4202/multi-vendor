@@ -197,7 +197,7 @@ SELECT
     (SELECT count(*) FROM vendors WHERE is_active)::int AS active_vendors,
     (SELECT count(*) FROM branches WHERE is_active)::int AS active_branches,
     (SELECT count(*) FROM branches b
-        WHERE b.is_active AND b.storefront_api_key_hash IS NOT NULL
+        WHERE b.is_active AND b.storefront_host IS NOT NULL
           AND EXISTS (SELECT 1 FROM sync_state s WHERE s.branch_id = b.id AND s.resource = 'product' AND s.last_run_status = 'success')
     )::int AS live_branches,
     (SELECT count(*) FROM vendor_users WHERE password_hash IS NULL)::int AS pending_invites,
@@ -330,17 +330,17 @@ func (q *Queries) InsertAdminAuditEvent(ctx context.Context, arg InsertAdminAudi
 }
 
 const listBranchesNeedingSetup = `-- name: ListBranchesNeedingSetup :many
-SELECT branch_id, branch_name, vendor_id, vendor_name, created_at, never_synced, no_storefront_key, no_store_details FROM (
+SELECT branch_id, branch_name, vendor_id, vendor_name, created_at, never_synced, no_storefront_url, no_store_details FROM (
     SELECT
         b.id AS branch_id, b.name AS branch_name, v.id AS vendor_id, v.name AS vendor_name, b.created_at,
         NOT EXISTS (SELECT 1 FROM sync_state s WHERE s.branch_id = b.id) AS never_synced,
-        (b.storefront_api_key_hash IS NULL)::boolean AS no_storefront_key,
+        (b.storefront_host IS NULL)::boolean AS no_storefront_url,
         NOT EXISTS (SELECT 1 FROM branch_info bi WHERE bi.branch_id = b.id) AS no_store_details
     FROM branches b
     JOIN vendors v ON v.id = b.vendor_id
     WHERE b.is_active AND v.is_active
 ) t
-WHERE never_synced OR no_storefront_key OR no_store_details
+WHERE never_synced OR no_storefront_url OR no_store_details
 ORDER BY created_at DESC
 `
 
@@ -351,7 +351,7 @@ type ListBranchesNeedingSetupRow struct {
 	VendorName      string             `json:"vendor_name"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	NeverSynced     bool               `json:"never_synced"`
-	NoStorefrontKey bool               `json:"no_storefront_key"`
+	NoStorefrontUrl bool               `json:"no_storefront_url"`
 	NoStoreDetails  bool               `json:"no_store_details"`
 }
 
@@ -373,7 +373,7 @@ func (q *Queries) ListBranchesNeedingSetup(ctx context.Context) ([]ListBranchesN
 			&i.VendorName,
 			&i.CreatedAt,
 			&i.NeverSynced,
-			&i.NoStorefrontKey,
+			&i.NoStorefrontUrl,
 			&i.NoStoreDetails,
 		); err != nil {
 			return nil, err
@@ -577,7 +577,7 @@ func (q *Queries) ListRecentAdminAuditEvents(ctx context.Context, limit int32) (
 
 const listVendorBranchesForAdmin = `-- name: ListVendorBranchesForAdmin :many
 SELECT
-    b.id, b.name, b.host, b.is_active, b.storefront_api_key_prefix,
+    b.id, b.name, b.host, b.is_active, b.storefront_url,
     EXISTS (SELECT 1 FROM branch_info bi WHERE bi.branch_id = b.id) AS has_store_details,
     ss.last_run_at AS last_sync_at,
     ss.last_run_status AS last_sync_status,
@@ -589,19 +589,19 @@ ORDER BY b.name
 `
 
 type ListVendorBranchesForAdminRow struct {
-	ID                     uuid.UUID          `json:"id"`
-	Name                   string             `json:"name"`
-	Host                   string             `json:"host"`
-	IsActive               bool               `json:"is_active"`
-	StorefrontApiKeyPrefix *string            `json:"storefront_api_key_prefix"`
-	HasStoreDetails        bool               `json:"has_store_details"`
-	LastSyncAt             pgtype.Timestamptz `json:"last_sync_at"`
-	LastSyncStatus         *string            `json:"last_sync_status"`
-	LastSyncError          *string            `json:"last_sync_error"`
+	ID              uuid.UUID          `json:"id"`
+	Name            string             `json:"name"`
+	Host            string             `json:"host"`
+	IsActive        bool               `json:"is_active"`
+	StorefrontUrl   *string            `json:"storefront_url"`
+	HasStoreDetails bool               `json:"has_store_details"`
+	LastSyncAt      pgtype.Timestamptz `json:"last_sync_at"`
+	LastSyncStatus  *string            `json:"last_sync_status"`
+	LastSyncError   *string            `json:"last_sync_error"`
 }
 
 // One row per branch with what the admin needs to see at a glance: is it
-// set up (store details, storefront key) and how did the last product sync go.
+// set up (store details, web address) and how did the last product sync go.
 func (q *Queries) ListVendorBranchesForAdmin(ctx context.Context, vendorID uuid.UUID) ([]ListVendorBranchesForAdminRow, error) {
 	rows, err := q.db.Query(ctx, listVendorBranchesForAdmin, vendorID)
 	if err != nil {
@@ -616,7 +616,7 @@ func (q *Queries) ListVendorBranchesForAdmin(ctx context.Context, vendorID uuid.
 			&i.Name,
 			&i.Host,
 			&i.IsActive,
-			&i.StorefrontApiKeyPrefix,
+			&i.StorefrontUrl,
 			&i.HasStoreDetails,
 			&i.LastSyncAt,
 			&i.LastSyncStatus,

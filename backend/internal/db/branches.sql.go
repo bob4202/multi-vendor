@@ -14,7 +14,7 @@ import (
 const createBranch = `-- name: CreateBranch :one
 INSERT INTO branches (name, host, api_username, api_key_cipher, is_active, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url, inventory_provider)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, storefront_api_key_hash, storefront_api_key_prefix, vendor_id, storefront_url, inventory_provider
+RETURNING id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url, inventory_provider, storefront_host
 `
 
 type CreateBranchParams struct {
@@ -55,17 +55,16 @@ func (q *Queries) CreateBranch(ctx context.Context, arg CreateBranchParams) (Bra
 		&i.UpdatedAt,
 		&i.AllowedSecondaryDepartmentUuids,
 		&i.AllowedProductRefs,
-		&i.StorefrontApiKeyHash,
-		&i.StorefrontApiKeyPrefix,
 		&i.VendorID,
 		&i.StorefrontUrl,
 		&i.InventoryProvider,
+		&i.StorefrontHost,
 	)
 	return i, err
 }
 
 const getBranch = `-- name: GetBranch :one
-SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, storefront_api_key_hash, storefront_api_key_prefix, vendor_id, storefront_url, inventory_provider FROM branches WHERE id = $1
+SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url, inventory_provider, storefront_host FROM branches WHERE id = $1
 `
 
 func (q *Queries) GetBranch(ctx context.Context, id uuid.UUID) (Branch, error) {
@@ -82,21 +81,21 @@ func (q *Queries) GetBranch(ctx context.Context, id uuid.UUID) (Branch, error) {
 		&i.UpdatedAt,
 		&i.AllowedSecondaryDepartmentUuids,
 		&i.AllowedProductRefs,
-		&i.StorefrontApiKeyHash,
-		&i.StorefrontApiKeyPrefix,
 		&i.VendorID,
 		&i.StorefrontUrl,
 		&i.InventoryProvider,
+		&i.StorefrontHost,
 	)
 	return i, err
 }
 
-const getBranchByStorefrontKeyHash = `-- name: GetBranchByStorefrontKeyHash :one
-SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, storefront_api_key_hash, storefront_api_key_prefix, vendor_id, storefront_url, inventory_provider FROM branches WHERE storefront_api_key_hash = $1 AND is_active = true
+const getBranchByStorefrontHost = `-- name: GetBranchByStorefrontHost :one
+SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url, inventory_provider, storefront_host FROM branches WHERE storefront_host = $1 AND is_active = true
 `
 
-func (q *Queries) GetBranchByStorefrontKeyHash(ctx context.Context, storefrontApiKeyHash []byte) (Branch, error) {
-	row := q.db.QueryRow(ctx, getBranchByStorefrontKeyHash, storefrontApiKeyHash)
+// The branch a storefront address belongs to. Uses branches_storefront_host_key.
+func (q *Queries) GetBranchByStorefrontHost(ctx context.Context, storefrontHost *string) (Branch, error) {
+	row := q.db.QueryRow(ctx, getBranchByStorefrontHost, storefrontHost)
 	var i Branch
 	err := row.Scan(
 		&i.ID,
@@ -109,17 +108,16 @@ func (q *Queries) GetBranchByStorefrontKeyHash(ctx context.Context, storefrontAp
 		&i.UpdatedAt,
 		&i.AllowedSecondaryDepartmentUuids,
 		&i.AllowedProductRefs,
-		&i.StorefrontApiKeyHash,
-		&i.StorefrontApiKeyPrefix,
 		&i.VendorID,
 		&i.StorefrontUrl,
 		&i.InventoryProvider,
+		&i.StorefrontHost,
 	)
 	return i, err
 }
 
 const listActiveBranches = `-- name: ListActiveBranches :many
-SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, storefront_api_key_hash, storefront_api_key_prefix, vendor_id, storefront_url, inventory_provider FROM branches WHERE is_active = true ORDER BY name
+SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url, inventory_provider, storefront_host FROM branches WHERE is_active = true ORDER BY name
 `
 
 func (q *Queries) ListActiveBranches(ctx context.Context) ([]Branch, error) {
@@ -142,11 +140,10 @@ func (q *Queries) ListActiveBranches(ctx context.Context) ([]Branch, error) {
 			&i.UpdatedAt,
 			&i.AllowedSecondaryDepartmentUuids,
 			&i.AllowedProductRefs,
-			&i.StorefrontApiKeyHash,
-			&i.StorefrontApiKeyPrefix,
 			&i.VendorID,
 			&i.StorefrontUrl,
 			&i.InventoryProvider,
+			&i.StorefrontHost,
 		); err != nil {
 			return nil, err
 		}
@@ -159,7 +156,7 @@ func (q *Queries) ListActiveBranches(ctx context.Context) ([]Branch, error) {
 }
 
 const listBranches = `-- name: ListBranches :many
-SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, storefront_api_key_hash, storefront_api_key_prefix, vendor_id, storefront_url, inventory_provider FROM branches ORDER BY name
+SELECT id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url, inventory_provider, storefront_host FROM branches ORDER BY name
 `
 
 func (q *Queries) ListBranches(ctx context.Context) ([]Branch, error) {
@@ -182,11 +179,10 @@ func (q *Queries) ListBranches(ctx context.Context) ([]Branch, error) {
 			&i.UpdatedAt,
 			&i.AllowedSecondaryDepartmentUuids,
 			&i.AllowedProductRefs,
-			&i.StorefrontApiKeyHash,
-			&i.StorefrontApiKeyPrefix,
 			&i.VendorID,
 			&i.StorefrontUrl,
 			&i.InventoryProvider,
+			&i.StorefrontHost,
 		); err != nil {
 			return nil, err
 		}
@@ -196,16 +192,6 @@ func (q *Queries) ListBranches(ctx context.Context) ([]Branch, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const revokeBranchStorefrontKey = `-- name: RevokeBranchStorefrontKey :exec
-UPDATE branches SET storefront_api_key_hash = NULL, storefront_api_key_prefix = NULL, updated_at = now()
-WHERE id = $1
-`
-
-func (q *Queries) RevokeBranchStorefrontKey(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, revokeBranchStorefrontKey, id)
-	return err
 }
 
 const setBranchActive = `-- name: SetBranchActive :exec
@@ -222,41 +208,6 @@ func (q *Queries) SetBranchActive(ctx context.Context, arg SetBranchActiveParams
 	return err
 }
 
-const setBranchStorefrontKey = `-- name: SetBranchStorefrontKey :one
-UPDATE branches SET storefront_api_key_hash = $2, storefront_api_key_prefix = $3, updated_at = now()
-WHERE id = $1
-RETURNING id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, storefront_api_key_hash, storefront_api_key_prefix, vendor_id, storefront_url, inventory_provider
-`
-
-type SetBranchStorefrontKeyParams struct {
-	ID                     uuid.UUID `json:"id"`
-	StorefrontApiKeyHash   []byte    `json:"storefront_api_key_hash"`
-	StorefrontApiKeyPrefix *string   `json:"storefront_api_key_prefix"`
-}
-
-func (q *Queries) SetBranchStorefrontKey(ctx context.Context, arg SetBranchStorefrontKeyParams) (Branch, error) {
-	row := q.db.QueryRow(ctx, setBranchStorefrontKey, arg.ID, arg.StorefrontApiKeyHash, arg.StorefrontApiKeyPrefix)
-	var i Branch
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Host,
-		&i.ApiUsername,
-		&i.ApiKeyCipher,
-		&i.IsActive,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.AllowedSecondaryDepartmentUuids,
-		&i.AllowedProductRefs,
-		&i.StorefrontApiKeyHash,
-		&i.StorefrontApiKeyPrefix,
-		&i.VendorID,
-		&i.StorefrontUrl,
-		&i.InventoryProvider,
-	)
-	return i, err
-}
-
 const updateBranch = `-- name: UpdateBranch :one
 UPDATE branches
 SET name = $2,
@@ -271,7 +222,7 @@ SET name = $2,
     inventory_provider = $11,
     updated_at = now()
 WHERE id = $1
-RETURNING id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, storefront_api_key_hash, storefront_api_key_prefix, vendor_id, storefront_url, inventory_provider
+RETURNING id, name, host, api_username, api_key_cipher, is_active, created_at, updated_at, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url, inventory_provider, storefront_host
 `
 
 type UpdateBranchParams struct {
@@ -314,11 +265,10 @@ func (q *Queries) UpdateBranch(ctx context.Context, arg UpdateBranchParams) (Bra
 		&i.UpdatedAt,
 		&i.AllowedSecondaryDepartmentUuids,
 		&i.AllowedProductRefs,
-		&i.StorefrontApiKeyHash,
-		&i.StorefrontApiKeyPrefix,
 		&i.VendorID,
 		&i.StorefrontUrl,
 		&i.InventoryProvider,
+		&i.StorefrontHost,
 	)
 	return i, err
 }

@@ -5,7 +5,7 @@ import "./globals.css"
 import { CartProvider } from "@/components/cart/cart-provider"
 import { ThemeProvider } from "@/components/theme-provider"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { config } from "@/lib/config"
+import { storeHost } from "@/lib/site"
 import { cn } from "@/lib/utils"
 
 // One plain sans for everything; headings are semibold, not display type.
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   description: "Fresh groceries from your local shop.",
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
@@ -46,9 +46,7 @@ export default function RootLayout({
       <body>
         <ThemeProvider>
           <TooltipProvider>
-            <CartProvider branchId={config.api.branchId ?? "default"}>
-              {children}
-            </CartProvider>
+            <CartProvider store={await storeHost()}>{children}</CartProvider>
           </TooltipProvider>
         </ThemeProvider>
       </body>

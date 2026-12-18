@@ -39,17 +39,16 @@ trap cleanup EXIT
 	go run github.com/pressly/goose/v3/cmd/goose@latest -dir internal/db/migrations postgres "$DATABASE_URL" up >"$logs/migrate.log" 2>&1 &&
 	go run ./cmd/seed >"$logs/seed.log" 2>&1)
 
-# The seed prints each branch's id, then its storefront key (only on a fresh
-# database, which this always is).
+# Stratford's storefront URL is http://localhost:3000, so the app on
+# localhost:3100 shows it (the port doesn't count). Its id is for the portal.
 branch_id=$(grep -o 'branch ready: Grocery Stratford ([^)]*)' "$logs/seed.log" | sed 's/.*(\(.*\))/\1/')
-key=$(grep -A1 'branch ready: Grocery Stratford' "$logs/seed.log" | grep -o 'shown once): .*' | cut -d' ' -f3)
-[ -n "$branch_id" ] && [ -n "$key" ] || { echo "Couldn't read the branch from the seed:"; cat "$logs/seed.log"; exit 1; }
+[ -n "$branch_id" ] || { echo "Couldn't read the branch from the seed:"; cat "$logs/seed.log"; exit 1; }
 
 (cd backend && go build -o "$logs/api" ./cmd/api)
 "$logs/api" >"$logs/api.log" 2>&1 &
 pids+=($!)
 
-export BASE_URL=http://localhost:8080/ BRANCH_ID="$branch_id" STOREFRONT_KEY="$key"
+export BASE_URL=http://localhost:8080/ STOREFRONT_KEY="$STOREFRONT_API_KEY"
 cd frontend
 npx next build >"$logs/build.log" 2>&1 || { tail -30 "$logs/build.log"; exit 1; }
 npx next start -p 3100 >"$logs/web.log" 2>&1 &

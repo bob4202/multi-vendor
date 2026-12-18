@@ -42,29 +42,33 @@ type Deps struct {
 	Events    *events.Hub
 	Push      *push.Sender // nil = push notifications not configured
 	AdminKey  string       // shared key for scripts; admins in the UI use sessions
-	Payments  *payment.Service
-	Logger    *slog.Logger
+	// StorefrontKey is the storefront app's key for every store (X-Store-Host
+	// picks the branch).
+	StorefrontKey string
+	Payments      *payment.Service
+	Logger        *slog.Logger
 }
 
 type Server struct {
-	queries   *db.Queries
-	engine    *syncpkg.Engine
-	secretBox *crypto.SecretBox
-	orders    *store.Service
-	portal    *portal.Service
-	platform  *platform.Service
-	customers *customer.Service
-	events    *events.Hub
-	push      *push.Sender
-	logger    *slog.Logger
-	payments  *payment.Service
-	adminKey  string
+	queries       *db.Queries
+	engine        *syncpkg.Engine
+	secretBox     *crypto.SecretBox
+	orders        *store.Service
+	portal        *portal.Service
+	platform      *platform.Service
+	customers     *customer.Service
+	events        *events.Hub
+	push          *push.Sender
+	logger        *slog.Logger
+	payments      *payment.Service
+	adminKey      string
+	storefrontKey string
 }
 
 func NewRouter(d Deps) http.Handler {
 	s := &Server{
 		queries: d.Queries, engine: d.Engine, secretBox: d.SecretBox, orders: d.Orders,
-		portal: d.Portal, platform: d.Platform, logger: d.Logger, adminKey: d.AdminKey,
+		portal: d.Portal, platform: d.Platform, logger: d.Logger, adminKey: d.AdminKey, storefrontKey: d.StorefrontKey,
 		customers: d.Customers, events: d.Events, push: d.Push, payments: d.Payments,
 	}
 
@@ -108,9 +112,6 @@ func NewRouter(d Deps) http.Handler {
 						r.Put("/", s.handleUpdateBranch)
 						r.Post("/sync", s.handleTriggerSync)
 						r.Get("/sync-state", s.handleSyncState)
-
-						r.Post("/storefront-key", s.handleRotateStorefrontKey)
-						r.Delete("/storefront-key", s.handleRevokeStorefrontKey)
 
 						r.Get("/products", s.handleAdminListBranchProducts)
 						r.Get("/products/{productID}", s.handleAdminGetBranchProduct)

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -128,6 +129,16 @@ type seedBranch struct {
 	host        string
 	priceDeltaP int64 // pence added to every product's base price at this branch
 	info        seedBranchInfo
+}
+
+// storefrontURL is where the demo store runs locally: Stratford on plain
+// localhost, the others on a subdomain (browsers send *.localhost here too).
+// One storefront app serves them all and tells them apart by this address.
+func (b seedBranch) storefrontURL() string {
+	if b.host == "stratford-demo" {
+		return "http://localhost:3000"
+	}
+	return "http://" + strings.TrimSuffix(b.host, "-demo") + ".localhost:3000"
 }
 
 type seedBranchInfo struct {
@@ -241,17 +252,7 @@ func main() {
 			log.Fatalf("upsert branch %s: %v", b.host, err)
 		}
 		branchIDs[b.host] = id
-		log.Printf("branch ready: %s (%s)", b.name, id)
-
-		issued, err := issueStorefrontKeyIfMissing(ctx, pool, id)
-		if err != nil {
-			log.Fatalf("issue storefront key for %s: %v", b.host, err)
-		}
-		if issued != "" {
-			log.Printf("  storefront api key (shown once): %s", issued)
-		} else {
-			log.Printf("  storefront api key: already issued, unchanged")
-		}
+		log.Printf("branch ready: %s (%s) at %s", b.name, id, b.storefrontURL())
 
 		if err := upsertBranchInfo(ctx, pool, id, b.info); err != nil {
 			log.Fatalf("upsert branch_info %s: %v", b.host, err)
@@ -339,19 +340,20 @@ func upsertBranch(ctx context.Context, pool *pgxpool.Pool, b seedBranch, vendorI
 	var id uuid.UUID
 	err = pool.QueryRow(ctx, `
 		INSERT INTO branches (name, inventory_provider, host, api_username, api_key_cipher, is_active, allowed_secondary_department_uuids, allowed_product_refs, vendor_id, storefront_url)
-		VALUES ($1, 'fake', $2, $3, $4, true, $5, '{}', $6, 'http://localhost:3000')
+		VALUES ($1, 'fake', $2, $3, $4, true, $5, '{}', $6, $7)
 		ON CONFLICT (inventory_provider, host) DO UPDATE SET
 			name = EXCLUDED.name,
 			api_key_cipher = EXCLUDED.api_key_cipher,
 			allowed_secondary_department_uuids = EXCLUDED.allowed_secondary_department_uuids,
 			vendor_id = EXCLUDED.vendor_id,
-			-- Links in local emails go to the dev storefront.
+			-- Kept if an admin changed it.
 			storefront_url = coalesce(branches.storefront_url, EXCLUDED.storefront_url),
 			updated_at = now()
 		RETURNING id`,
 		b.name, b.host, "seed-user", cipher,
 		deptUUIDs,
 		vendorID,
+		b.storefrontURL(),
 	).Scan(&id)
 	return id, err
 }
@@ -433,33 +435,6 @@ func upsertCategory(ctx context.Context, pool *pgxpool.Pool, departmentUUID, nam
 		departmentUUID, name, sortOrder,
 	)
 	return err
-}
-
-// issueStorefrontKeyIfMissing generates and stores a new storefront API key
-// only if this branch doesn't already have one, returning the plaintext key
-// when it issued a new one (empty string if a key already existed) - so
-// re-running the seed never invalidates a key already wired into a frontend.
-func issueStorefrontKeyIfMissing(ctx context.Context, pool *pgxpool.Pool, branchID uuid.UUID) (string, error) {
-	plaintext, err := crypto.GenerateAPIKey()
-	if err != nil {
-		return "", err
-	}
-	hash := crypto.HashAPIKey(plaintext)
-	prefix := crypto.KeyPrefix(plaintext)
-
-	tag, err := pool.Exec(ctx, `
-		UPDATE branches
-		SET storefront_api_key_hash = $2, storefront_api_key_prefix = $3, updated_at = now()
-		WHERE id = $1 AND storefront_api_key_hash IS NULL`,
-		branchID, hash, prefix,
-	)
-	if err != nil {
-		return "", err
-	}
-	if tag.RowsAffected() == 0 {
-		return "", nil
-	}
-	return plaintext, nil
 }
 
 // upsertBranchInfo writes the branch's storefront details and replaces its

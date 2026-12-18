@@ -30,14 +30,14 @@ const (
 	KindInviteExpired         = "invite_expired"
 	KindInvitePending         = "invite_pending"
 	KindNoStoreDetails        = "no_store_details"
-	KindNoStorefrontKey       = "no_storefront_key"
+	KindNoStorefrontURL       = "no_storefront_url"
 	KindNeverSynced           = "never_synced"
 	KindPaymentAccountInvalid = "payment_account_invalid"
 )
 
 var kindRank = map[string]int{
 	KindPaymentAccountInvalid: 0, KindSyncFailed: 1, KindAccountLocked: 2, KindVendorWithoutOwner: 3, KindInviteExpired: 4,
-	KindInvitePending: 5, KindNoStoreDetails: 6, KindNoStorefrontKey: 7, KindNeverSynced: 8,
+	KindInvitePending: 5, KindNoStoreDetails: 6, KindNoStorefrontURL: 7, KindNeverSynced: 8,
 }
 
 type AttentionItem struct {
@@ -138,8 +138,8 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		if b.NoStoreDetails {
 			add(KindNoStoreDetails, b.VendorID.String(), b.VendorName, id, &name, "No store details (phone, hours, delivery) yet", since)
 		}
-		if b.NoStorefrontKey {
-			add(KindNoStorefrontKey, b.VendorID.String(), b.VendorName, id, &name, "No storefront key issued, so the shop can't go live", since)
+		if b.NoStorefrontUrl {
+			add(KindNoStorefrontURL, b.VendorID.String(), b.VendorName, id, &name, "No web address set, so the shop can't go live", since)
 		}
 		if b.NeverSynced {
 			add(KindNeverSynced, b.VendorID.String(), b.VendorName, id, &name, "Products have never been synced from the inventory system", since)

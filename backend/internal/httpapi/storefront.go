@@ -2,45 +2,62 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 
-	"ecommerce/backend/internal/crypto"
 	"ecommerce/backend/internal/db"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 type storefrontBranchContextKey struct{}
 
-// requireStorefrontKey resolves the branch entirely from the API key - the
-// storefront never puts a branch ID in the URL, the key itself scopes every
-// request to exactly one branch.
+// requireStorefrontKey finds the one branch a storefront request is for.
+// The storefront app has one key for every store (STOREFRONT_API_KEY), and
+// names the store with X-Store-Host, the address the customer used: the
+// branch whose storefront URL has that host. No branch ID is ever in the URL.
 func (s *Server) requireStorefrontKey(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		const bearerPrefix = "Bearer "
-		if !strings.HasPrefix(auth, bearerPrefix) {
-			writeError(w, http.StatusUnauthorized, "missing or invalid Authorization header")
-			return
-		}
-		key := strings.TrimPrefix(auth, bearerPrefix)
-		if key == "" {
-			writeError(w, http.StatusUnauthorized, "missing or invalid Authorization header")
-			return
-		}
-
-		branch, err := s.queries.GetBranchByStorefrontKeyHash(r.Context(), crypto.HashAPIKey(key))
-		if err != nil {
+		key := bearerToken(r)
+		if key == "" || subtle.ConstantTimeCompare([]byte(key), []byte(s.storefrontKey)) != 1 {
 			writeError(w, http.StatusUnauthorized, "invalid api key")
+			return
+		}
+		host := storeHost(r.Header.Get(storeHostHeader))
+		if host == "" {
+			writeError(w, http.StatusBadRequest, "missing "+storeHostHeader+" header")
+			return
+		}
+		branch, err := s.queries.GetBranchByStorefrontHost(r.Context(), &host)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "shop not found")
+			return
+		}
+		if err != nil {
+			s.internalError(w, r, err)
 			return
 		}
 
 		ctx := context.WithValue(r.Context(), storefrontBranchContextKey{}, branch)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+const storeHostHeader = "X-Store-Host"
+
+// storeHost turns "Leeds.Example.com:3000" into "leeds.example.com", the
+// form branches.storefront_host is kept in.
+func storeHost(raw string) string {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	return h
 }
 
 func branchFromContext(ctx context.Context) (db.Branch, bool) {

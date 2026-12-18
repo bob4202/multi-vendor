@@ -22,7 +22,7 @@ export const ATTENTION_KIND: Record<AttentionKind, KindMeta> = {
   invite_expired: { label: "Invite expired", rank: 4, tone: "warning" },
   invite_pending: { label: "Invite pending", rank: 5, tone: "info" },
   no_store_details: { label: "No store details", rank: 6, tone: "warning" },
-  no_storefront_key: { label: "No storefront key", rank: 7, tone: "warning" },
+  no_storefront_url: { label: "No web address", rank: 7, tone: "warning" },
   never_synced: { label: "Never synced", rank: 8, tone: "info" },
 }
 
@@ -51,7 +51,7 @@ function actionFor(top: AttentionItem): AttentionGroup["action"] {
     case "vendor_without_owner":
       return { label: "Invite owner", href: `${vendor}/setup` }
     case "no_store_details":
-    case "no_storefront_key":
+    case "no_storefront_url":
     case "never_synced":
       return {
         label: "Finish setup",

@@ -31,14 +31,7 @@ SELECT * FROM branches WHERE is_active = true ORDER BY name;
 -- name: SetBranchActive :exec
 UPDATE branches SET is_active = $2, updated_at = now() WHERE id = $1;
 
--- name: SetBranchStorefrontKey :one
-UPDATE branches SET storefront_api_key_hash = $2, storefront_api_key_prefix = $3, updated_at = now()
-WHERE id = $1
-RETURNING *;
 
--- name: RevokeBranchStorefrontKey :exec
-UPDATE branches SET storefront_api_key_hash = NULL, storefront_api_key_prefix = NULL, updated_at = now()
-WHERE id = $1;
-
--- name: GetBranchByStorefrontKeyHash :one
-SELECT * FROM branches WHERE storefront_api_key_hash = $1 AND is_active = true;
+-- The branch a storefront address belongs to. Uses branches_storefront_host_key.
+-- name: GetBranchByStorefrontHost :one
+SELECT * FROM branches WHERE storefront_host = $1 AND is_active = true;

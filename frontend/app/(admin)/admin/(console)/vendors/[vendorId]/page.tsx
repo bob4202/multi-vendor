@@ -63,7 +63,7 @@ export default async function AdminVendorPage({
     vendor.branches.some(
       (b) =>
         !b.has_store_details ||
-        !b.storefront_api_key_prefix ||
+        !b.storefront_url ||
         b.last_sync_status !== "success"
     )
 
@@ -166,10 +166,7 @@ export default async function AdminVendorPage({
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <Check ok={b.has_store_details} label="Store details" />
-                    <Check
-                      ok={!!b.storefront_api_key_prefix}
-                      label="Storefront key"
-                    />
+                    <Check ok={!!b.storefront_url} label="Web address" />
                   </div>
                   <SyncStatus
                     at={b.last_sync_at}
