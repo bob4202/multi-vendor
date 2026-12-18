@@ -101,21 +101,8 @@ func (s *Service) newSession(ctx context.Context, order db.Order, cp CheckoutPar
 		return CheckoutReturn{}, ErrProviderNotSetup
 	}
 
-	secretKey, err := s.secret.Decrypt(account.SecretKeyEnc)
-	if err != nil {
-		return CheckoutReturn{}, fmt.Errorf("decrypt secret key for account %s: %w", account.ID, err)
-	}
-	webhookSecret, err := s.secret.Decrypt(account.WebhookSecretEnc)
-	if err != nil {
-		return CheckoutReturn{}, fmt.Errorf("decrypt webhook secret for account %s: %w", account.ID, err)
-	}
-
-	provider, err := s.providers.Build(account.Provider, Credentials{
-		AccountID:     account.ID,
-		SecretKey:     secretKey,
-		WebhookSecret: webhookSecret,
-		Live:          account.Live,
-	})
+	provider, err := s.build(account.Provider, account.ID, account.Live,
+		account.SecretKeyEnc, account.WebhookSecretEnc, account.ProviderAccountID)
 	if err != nil {
 		return CheckoutReturn{}, err
 	}

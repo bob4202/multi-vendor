@@ -55,6 +55,7 @@ type refundEnv struct {
 	accountID uuid.UUID
 	paymentID uuid.UUID
 	events    int
+	creds     payment.Credentials // what the provider was last built with
 	// Set by a test to run between the provider's refund and the job's
 	// transaction. nil = no webhook in the gap.
 	afterRefund func(refundRef string, amount int64)
@@ -80,6 +81,7 @@ func newRefundEnv(t *testing.T, captured int64) *refundEnv {
 	box := testSecretBox(t)
 	registry := payment.Registry{
 		"fake": func(c payment.Credentials) (payment.Provider, error) {
+			e.creds = c
 			p, err := fake.New(c)
 			if err != nil {
 				return nil, err

@@ -40,20 +40,10 @@ func (s *Service) HandleWebhook(ctx context.Context, providerName string, accoun
 		return ErrAccountNotFound
 	}
 
-	secretKey, err := s.secret.Decrypt(account.SecretKeyEnc)
-	if err != nil {
-		return fmt.Errorf("decrypt secret key for account %s: %w", account.ID, err)
-	}
-	webhookSecret, err := s.secret.Decrypt(account.WebhookSecretEnc)
-	if err != nil {
-		return fmt.Errorf("decrypt webhook secret for account %s: %w", account.ID, err)
-	}
-	provider, err := s.providers.Build(account.Provider, Credentials{
-		AccountID:     account.ID,
-		SecretKey:     secretKey,
-		WebhookSecret: webhookSecret,
-		Live:          account.Live,
-	})
+	// Connect rows have no webhook secret, so never reach here: their
+	// events come through HandleConnectWebhook.
+	provider, err := s.build(account.Provider, account.ID, account.Live,
+		account.SecretKeyEnc, account.WebhookSecretEnc, nil)
 	if err != nil {
 		return err
 	}

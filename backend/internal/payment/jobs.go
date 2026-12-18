@@ -102,15 +102,8 @@ func (s *Service) refundJob(ctx context.Context, job db.ClaimDuePaymentJobsRow) 
 		return errInvalidAmount
 	}
 
-	sk, err := s.secret.Decrypt(job.SecretKeyEnc)
-	if err != nil {
-		return err
-	}
-	provider, err := s.providers.Build(job.Provider, Credentials{
-		AccountID: job.AccountID,
-		SecretKey: sk,
-		Live:      job.Live,
-	})
+	provider, err := s.build(job.Provider, job.AccountID, job.Live,
+		job.SecretKeyEnc, nil, job.ProviderAccountID)
 	if err != nil {
 		return err
 	}
@@ -169,15 +162,8 @@ func (s *Service) captureJob(ctx context.Context, job db.ClaimDuePaymentJobsRow)
 		return errInvalidAmount
 	}
 
-	sk, err := s.secret.Decrypt(job.SecretKeyEnc)
-	if err != nil {
-		return err
-	}
-	provider, err := s.providers.Build(job.Provider, Credentials{
-		AccountID: job.AccountID,
-		SecretKey: sk,
-		Live:      job.Live,
-	})
+	provider, err := s.build(job.Provider, job.AccountID, job.Live,
+		job.SecretKeyEnc, nil, job.ProviderAccountID)
 	if err != nil {
 		return err
 	}
@@ -203,15 +189,8 @@ func (s *Service) voidJob(ctx context.Context, job db.ClaimDuePaymentJobsRow) er
 		return errNoPaymentRef
 	}
 
-	sk, err := s.secret.Decrypt(job.SecretKeyEnc)
-	if err != nil {
-		return err
-	}
-	provider, err := s.providers.Build(job.Provider, Credentials{
-		AccountID: job.AccountID,
-		SecretKey: sk,
-		Live:      job.Live,
-	})
+	provider, err := s.build(job.Provider, job.AccountID, job.Live,
+		job.SecretKeyEnc, nil, job.ProviderAccountID)
 	if err != nil {
 		return err
 	}

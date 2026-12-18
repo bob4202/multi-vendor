@@ -62,15 +62,8 @@ func (s *Service) reconcileOnce(ctx context.Context) error {
 
 // reconcilePayment asks about one payment and applies the answer, if any.
 func (s *Service) reconcilePayment(ctx context.Context, row db.ListPaymentsToReconcileRow) error {
-	sk, err := s.secret.Decrypt(row.SecretKeyEnc)
-	if err != nil {
-		return err
-	}
-	provider, err := s.providers.Build(row.Provider, Credentials{
-		AccountID: row.PaymentAccountID,
-		SecretKey: sk,
-		Live:      row.Live,
-	})
+	provider, err := s.build(row.Provider, row.PaymentAccountID, row.Live,
+		row.SecretKeyEnc, nil, row.ProviderAccountID)
 	if err != nil {
 		return err
 	}

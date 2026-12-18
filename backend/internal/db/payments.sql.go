@@ -151,7 +151,7 @@ WHERE j.id IN (
   AND a.id = p.payment_account_id
 RETURNING j.id, j.payment_id, j.kind, j.amount, j.reason, j.attempts,
     p.order_id, p.payment_ref, p.status AS payment_status, p.amount_captured, p.amount_refunded,
-    a.id AS account_id, a.provider, a.live, a.secret_key_enc
+    a.id AS account_id, a.provider, a.live, a.secret_key_enc, a.provider_account_id
 `
 
 type ClaimDuePaymentJobsParams struct {
@@ -160,21 +160,22 @@ type ClaimDuePaymentJobsParams struct {
 }
 
 type ClaimDuePaymentJobsRow struct {
-	ID             uuid.UUID `json:"id"`
-	PaymentID      uuid.UUID `json:"payment_id"`
-	Kind           string    `json:"kind"`
-	Amount         *int64    `json:"amount"`
-	Reason         *string   `json:"reason"`
-	Attempts       int32     `json:"attempts"`
-	OrderID        uuid.UUID `json:"order_id"`
-	PaymentRef     *string   `json:"payment_ref"`
-	PaymentStatus  string    `json:"payment_status"`
-	AmountCaptured int64     `json:"amount_captured"`
-	AmountRefunded int64     `json:"amount_refunded"`
-	AccountID      uuid.UUID `json:"account_id"`
-	Provider       string    `json:"provider"`
-	Live           bool      `json:"live"`
-	SecretKeyEnc   []byte    `json:"secret_key_enc"`
+	ID                uuid.UUID `json:"id"`
+	PaymentID         uuid.UUID `json:"payment_id"`
+	Kind              string    `json:"kind"`
+	Amount            *int64    `json:"amount"`
+	Reason            *string   `json:"reason"`
+	Attempts          int32     `json:"attempts"`
+	OrderID           uuid.UUID `json:"order_id"`
+	PaymentRef        *string   `json:"payment_ref"`
+	PaymentStatus     string    `json:"payment_status"`
+	AmountCaptured    int64     `json:"amount_captured"`
+	AmountRefunded    int64     `json:"amount_refunded"`
+	AccountID         uuid.UUID `json:"account_id"`
+	Provider          string    `json:"provider"`
+	Live              bool      `json:"live"`
+	SecretKeyEnc      []byte    `json:"secret_key_enc"`
+	ProviderAccountID *string   `json:"provider_account_id"`
 }
 
 // Leases due jobs for lease_seconds and returns them; commit straight away,
@@ -206,6 +207,7 @@ func (q *Queries) ClaimDuePaymentJobs(ctx context.Context, arg ClaimDuePaymentJo
 			&i.Provider,
 			&i.Live,
 			&i.SecretKeyEnc,
+			&i.ProviderAccountID,
 		); err != nil {
 			return nil, err
 		}
@@ -487,18 +489,19 @@ func (q *Queries) ExpireUnpaidOrders(ctx context.Context) ([]ExpireUnpaidOrdersR
 }
 
 const getBranchCheckoutAccount = `-- name: GetBranchCheckoutAccount :one
-SELECT a.id, a.provider, a.live, a.secret_key_enc, a.webhook_secret_enc
+SELECT a.id, a.provider, a.live, a.secret_key_enc, a.webhook_secret_enc, a.provider_account_id
 FROM branches b
 JOIN vendor_payment_accounts a ON a.vendor_id = b.vendor_id AND a.status = 'active'
 WHERE b.id = $1
 `
 
 type GetBranchCheckoutAccountRow struct {
-	ID               uuid.UUID `json:"id"`
-	Provider         string    `json:"provider"`
-	Live             bool      `json:"live"`
-	SecretKeyEnc     []byte    `json:"secret_key_enc"`
-	WebhookSecretEnc []byte    `json:"webhook_secret_enc"`
+	ID                uuid.UUID `json:"id"`
+	Provider          string    `json:"provider"`
+	Live              bool      `json:"live"`
+	SecretKeyEnc      []byte    `json:"secret_key_enc"`
+	WebhookSecretEnc  []byte    `json:"webhook_secret_enc"`
+	ProviderAccountID *string   `json:"provider_account_id"`
 }
 
 // Checkout and GET /v1/store/branch: the account that takes this branch's
@@ -513,6 +516,7 @@ func (q *Queries) GetBranchCheckoutAccount(ctx context.Context, branchID uuid.UU
 		&i.Live,
 		&i.SecretKeyEnc,
 		&i.WebhookSecretEnc,
+		&i.ProviderAccountID,
 	)
 	return i, err
 }
@@ -1406,7 +1410,7 @@ func (q *Queries) ListPaymentsForOrder(ctx context.Context, orderID uuid.UUID) (
 
 const listPaymentsToReconcile = `-- name: ListPaymentsToReconcile :many
 SELECT p.id, p.order_id, p.provider, p.payment_account_id, p.provider_ref,
-    a.live, a.secret_key_enc
+    a.live, a.secret_key_enc, a.provider_account_id
 FROM payments p
 JOIN vendor_payment_accounts a ON a.id = p.payment_account_id
 WHERE p.status = 'created'
@@ -1422,13 +1426,14 @@ type ListPaymentsToReconcileParams struct {
 }
 
 type ListPaymentsToReconcileRow struct {
-	ID               uuid.UUID `json:"id"`
-	OrderID          uuid.UUID `json:"order_id"`
-	Provider         string    `json:"provider"`
-	PaymentAccountID uuid.UUID `json:"payment_account_id"`
-	ProviderRef      *string   `json:"provider_ref"`
-	Live             bool      `json:"live"`
-	SecretKeyEnc     []byte    `json:"secret_key_enc"`
+	ID                uuid.UUID `json:"id"`
+	OrderID           uuid.UUID `json:"order_id"`
+	Provider          string    `json:"provider"`
+	PaymentAccountID  uuid.UUID `json:"payment_account_id"`
+	ProviderRef       *string   `json:"provider_ref"`
+	Live              bool      `json:"live"`
+	SecretKeyEnc      []byte    `json:"secret_key_enc"`
+	ProviderAccountID *string   `json:"provider_account_id"`
 }
 
 // Card payments still waiting for their webhook: created more than
@@ -1455,6 +1460,7 @@ func (q *Queries) ListPaymentsToReconcile(ctx context.Context, arg ListPaymentsT
 			&i.ProviderRef,
 			&i.Live,
 			&i.SecretKeyEnc,
+			&i.ProviderAccountID,
 		); err != nil {
 			return nil, err
 		}
