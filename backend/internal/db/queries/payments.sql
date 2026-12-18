@@ -353,20 +353,30 @@ INSERT INTO payment_refunds (payment_id, refund_id, amount)
 VALUES (sqlc.arg(payment_id), sqlc.arg(refund_id), sqlc.arg(amount))
 ON CONFLICT (refund_id) DO NOTHING;
 
+-- name: MarkPaymentRefundFailed :execrows
+-- The provider says this refund failed: the money didn't go back. Records
+-- it as failed even if no "created" arrived yet, so a late one can't count
+-- it. 0 rows = already marked failed: nothing changes.
+INSERT INTO payment_refunds (payment_id, refund_id, amount, failed_at)
+VALUES (sqlc.arg(payment_id), sqlc.arg(refund_id), sqlc.arg(amount), now())
+ON CONFLICT (refund_id) DO UPDATE SET failed_at = now()
+WHERE payment_refunds.failed_at IS NULL;
+
 -- name: SetPaymentRefundedTotal :one
--- Sets the refunded total to the sum of the payment's payment_refunds rows,
--- so it's right whichever of the job and the webhook recorded each refund,
--- and in whatever order. Run it with the payment locked, after
--- InsertPaymentRefund. No row = the payment isn't refundable, or the sum is
--- over what was captured.
+-- Sets the refunded total to the sum of the payment's refunds that didn't
+-- fail, so it's right whichever of the job and the webhook recorded each
+-- refund, and in whatever order. Run it with the payment locked, after
+-- InsertPaymentRefund or MarkPaymentRefundFailed. No row = the payment
+-- isn't refundable, or the sum is over what was captured.
 UPDATE payments p
 SET amount_refunded = r.total,
-    status = CASE WHEN r.total >= p.amount_captured
-        THEN 'refunded' ELSE 'partially_refunded' END
+    status = CASE WHEN r.total >= p.amount_captured THEN 'refunded'
+        WHEN r.total > 0 THEN 'partially_refunded'
+        ELSE 'captured' END
 FROM (
     SELECT coalesce(sum(amount), 0)::bigint AS total
     FROM payment_refunds
-    WHERE payment_id = sqlc.arg(id)
+    WHERE payment_id = sqlc.arg(id) AND failed_at IS NULL
 ) r
 WHERE p.id = sqlc.arg(id)
   AND p.status IN ('captured', 'partially_refunded', 'refunded')

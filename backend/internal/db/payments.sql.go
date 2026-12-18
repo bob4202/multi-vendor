@@ -1965,6 +1965,30 @@ func (q *Queries) MarkPaymentJobRetry(ctx context.Context, arg MarkPaymentJobRet
 	return err
 }
 
+const markPaymentRefundFailed = `-- name: MarkPaymentRefundFailed :execrows
+INSERT INTO payment_refunds (payment_id, refund_id, amount, failed_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (refund_id) DO UPDATE SET failed_at = now()
+WHERE payment_refunds.failed_at IS NULL
+`
+
+type MarkPaymentRefundFailedParams struct {
+	PaymentID uuid.UUID `json:"payment_id"`
+	RefundID  string    `json:"refund_id"`
+	Amount    int64     `json:"amount"`
+}
+
+// The provider says this refund failed: the money didn't go back. Records
+// it as failed even if no "created" arrived yet, so a late one can't count
+// it. 0 rows = already marked failed: nothing changes.
+func (q *Queries) MarkPaymentRefundFailed(ctx context.Context, arg MarkPaymentRefundFailedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markPaymentRefundFailed, arg.PaymentID, arg.RefundID, arg.Amount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markPaymentRetrying = `-- name: MarkPaymentRetrying :one
 UPDATE payments
 SET status = 'authorised', failure_code = NULL
@@ -2129,12 +2153,13 @@ func (q *Queries) SetPaymentRef(ctx context.Context, arg SetPaymentRefParams) (i
 const setPaymentRefundedTotal = `-- name: SetPaymentRefundedTotal :one
 UPDATE payments p
 SET amount_refunded = r.total,
-    status = CASE WHEN r.total >= p.amount_captured
-        THEN 'refunded' ELSE 'partially_refunded' END
+    status = CASE WHEN r.total >= p.amount_captured THEN 'refunded'
+        WHEN r.total > 0 THEN 'partially_refunded'
+        ELSE 'captured' END
 FROM (
     SELECT coalesce(sum(amount), 0)::bigint AS total
     FROM payment_refunds
-    WHERE payment_id = $1
+    WHERE payment_id = $1 AND failed_at IS NULL
 ) r
 WHERE p.id = $1
   AND p.status IN ('captured', 'partially_refunded', 'refunded')
@@ -2142,11 +2167,11 @@ WHERE p.id = $1
 RETURNING p.id, p.order_id, p.branch_id, p.provider, p.payment_account_id, p.provider_ref, p.payment_ref, p.redirect_url, p.expires_at, p.status, p.failure_code, p.currency, p.amount_authorised, p.amount_captured, p.amount_refunded, p.authorised_at, p.captured_at, p.voided_at, p.created_at, p.updated_at
 `
 
-// Sets the refunded total to the sum of the payment's payment_refunds rows,
-// so it's right whichever of the job and the webhook recorded each refund,
-// and in whatever order. Run it with the payment locked, after
-// InsertPaymentRefund. No row = the payment isn't refundable, or the sum is
-// over what was captured.
+// Sets the refunded total to the sum of the payment's refunds that didn't
+// fail, so it's right whichever of the job and the webhook recorded each
+// refund, and in whatever order. Run it with the payment locked, after
+// InsertPaymentRefund or MarkPaymentRefundFailed. No row = the payment
+// isn't refundable, or the sum is over what was captured.
 func (q *Queries) SetPaymentRefundedTotal(ctx context.Context, id uuid.UUID) (Payment, error) {
 	row := q.db.QueryRow(ctx, setPaymentRefundedTotal, id)
 	var i Payment

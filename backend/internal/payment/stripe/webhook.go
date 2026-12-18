@@ -22,6 +22,8 @@ var webhookEvents = []stripeapi.EventType{
 	stripeapi.EventTypePaymentIntentCanceled,
 	stripeapi.EventTypeCheckoutSessionExpired,
 	stripeapi.EventTypeRefundCreated,
+	stripeapi.EventTypeRefundFailed,
+	stripeapi.EventTypeRefundUpdated,
 }
 
 // verifyWebhook checks the signature on the raw body before anything is
@@ -117,6 +119,30 @@ func paymentEvent(e stripeapi.Event, body []byte) (payment.Event, bool, error) {
 		ev.RefundRef = rf.ID
 		ev.RefundAmount = rf.Amount
 
+	case stripeapi.EventTypeRefundFailed, stripeapi.EventTypeRefundUpdated:
+		// A refund Stripe accepted (and we counted) that later failed, e.g.
+		// the card was closed, or was canceled (that only comes as
+		// refund.updated). The money stayed with the shop. Other updates
+		// don't change what we count.
+		var rf stripeapi.Refund
+		if err := json.Unmarshal(e.Data.Raw, &rf); err != nil {
+			return payment.Event{}, false, fmt.Errorf("stripe webhook %s: decode refund: %w", e.ID, err)
+		}
+		if rf.PaymentIntent == nil {
+			return payment.Event{}, false, nil
+		}
+		if e.Type == stripeapi.EventTypeRefundUpdated && rf.Status != stripeapi.RefundStatusCanceled && rf.Status != stripeapi.RefundStatusFailed {
+			return payment.Event{}, false, nil
+		}
+		metadata = rf.Metadata
+		ev.Kind = payment.EventRefundFailed
+		ev.PaymentRef = rf.PaymentIntent.ID
+		ev.RefundRef = rf.ID
+		ev.RefundAmount = rf.Amount
+		if rf.FailureReason != "" {
+			ev.FailureCode = string(rf.FailureReason)
+		}
+
 	default:
 		return payment.Event{}, false, nil
 	}
@@ -128,7 +154,7 @@ func paymentEvent(e stripeapi.Event, body []byte) (payment.Event, bool, error) {
 	if err != nil {
 		// A refund carries no metadata of ours: applyEvent finds the
 		// payment by its payment intent instead.
-		if ev.Kind == payment.EventRefunded {
+		if ev.Kind == payment.EventRefunded || ev.Kind == payment.EventRefundFailed {
 			return ev, true, nil
 		}
 		return payment.Event{}, false, nil

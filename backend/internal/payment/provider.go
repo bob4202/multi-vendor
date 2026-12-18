@@ -48,6 +48,9 @@ const (
 	EventCaptured   EventKind = "captured"
 	EventVoided     EventKind = "voided"
 	EventRefunded   EventKind = "refunded"
+	// A refund the provider accepted, then couldn't pay out: the customer
+	// didn't get the money back.
+	EventRefundFailed EventKind = "refund_failed"
 )
 
 type PaymentKind string

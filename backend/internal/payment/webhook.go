@@ -175,6 +175,8 @@ func (s *Service) applyEvent(ctx context.Context, accountIDs []uuid.UUID, provid
 		_, err = q.MarkPaymentVoided(ctx, p.ID)
 	case EventRefunded:
 		err = s.applyRefunded(ctx, q, p, ev)
+	case EventRefundFailed:
+		err = s.applyRefundFailed(ctx, q, p, ev)
 	}
 	// No row back = the event is stale or out of order for this payment's
 	// status (see payments.sql): it's recorded, nothing else changes.
@@ -207,6 +209,41 @@ func (s *Service) applyRefunded(ctx context.Context, q *db.Queries, p db.Payment
 	}
 	_, err = q.SetPaymentRefundedTotal(ctx, p.ID)
 	return err
+}
+
+// applyRefundFailed stops counting a refund that failed, so the refunded
+// total and what's left to refund are true again, and tells the shop in the
+// order's history that the customer didn't get the money back. A refund
+// already marked failed changes nothing.
+func (s *Service) applyRefundFailed(ctx context.Context, q *db.Queries, p db.Payment, ev Event) error {
+	if ev.RefundRef == "" || ev.RefundAmount <= 0 {
+		s.logger.Warn("failed-refund webhook without a refund id or amount ignored", "payment_id", p.ID, "event_id", ev.ID)
+		return nil
+	}
+	changed, err := q.MarkPaymentRefundFailed(ctx, db.MarkPaymentRefundFailedParams{
+		PaymentID: p.ID,
+		RefundID:  ev.RefundRef,
+		Amount:    ev.RefundAmount,
+	})
+	if err != nil || changed == 0 {
+		return err
+	}
+	if _, err := q.SetPaymentRefundedTotal(ctx, p.ID); err != nil {
+		return err
+	}
+	s.logger.Warn("refund failed", "payment_id", p.ID, "refund", ev.RefundRef, "reason", ev.FailureCode)
+	order, err := q.GetOrderByID(ctx, p.OrderID)
+	if err != nil {
+		return err
+	}
+	note := "The refund of " + FormatPence(ev.RefundAmount) + " failed: the customer didn't get it back. You can refund it again."
+	return q.InsertOrderStatusEvent(ctx, db.InsertOrderStatusEventParams{
+		OrderID:    order.ID,
+		FromStatus: &order.Status,
+		ToStatus:   order.Status,
+		Kind:       "payment",
+		Note:       &note,
+	})
 }
 
 // applyAuthorised records the hold and sends the order to the shop with a
