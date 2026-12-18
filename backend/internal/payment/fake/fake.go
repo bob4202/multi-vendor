@@ -247,7 +247,8 @@ func ParseEvent(body []byte) (payment.Event, bool, error) {
 	}
 	// Like Stripe's refund.created, a refund may carry only the payment
 	// ref (a refund made outside our app): no payment_id needed then.
-	refundByRef := payment.EventKind(b.Kind) == payment.EventRefunded && b.PaymentID == "" && b.PaymentRef != ""
+	isRefund := payment.EventKind(b.Kind) == payment.EventRefunded || payment.EventKind(b.Kind) == payment.EventRefundFailed
+	refundByRef := isRefund && b.PaymentID == "" && b.PaymentRef != ""
 	var pid uuid.UUID
 	if !refundByRef {
 		var err error
@@ -262,7 +263,7 @@ func ParseEvent(body []byte) (payment.Event, bool, error) {
 
 	switch payment.EventKind(b.Kind) {
 	case payment.EventAuthorised, payment.EventFailed, payment.EventExpired,
-		payment.EventCaptured, payment.EventVoided, payment.EventRefunded:
+		payment.EventCaptured, payment.EventVoided, payment.EventRefunded, payment.EventRefundFailed:
 		// one of ours: carry on
 	default:
 		return payment.Event{}, false, nil // not an event we care about: ignore it

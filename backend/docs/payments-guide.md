@@ -449,6 +449,7 @@ Use **Stripe Checkout** (hosted page) with a manually captured PaymentIntent, vi
 | `payment_intent.canceled`                  | `voided`                     | Confirms our void, or Stripe dropping an expired hold                |
 | `payment_intent.succeeded`                 | `captured`                   | Confirms our capture                                                 |
 | `refund.created`                           | `refunded`                   | one refund: its id and amount. No metadata of ours, so the payment is found by `payment_intent` (= `payments.payment_ref`), within the account that sent it. `failed` / `canceled` refunds are ignored |
+| `refund.failed`                            | `refund_failed`              | a refund Stripe accepted that later failed (e.g. closed card): the customer didn't get it back. Found like `refund.created`. The refund is marked failed and stops counting (MV-6) |
 
 `payment_id` comes from the object's metadata. Everything else returns 200 and is ignored, including events with no `payment_id` of ours (payments the shop takes some other way on the same Stripe account). Use one line item for the whole order, not one per product: the amount is what matters, and substitutions change lines after payment anyway.
 
@@ -469,6 +470,8 @@ Checked in test mode: two refund errors arrive with no code at all, so the docs'
 ### How the refunded total is kept
 
 Two writers report each refund: the refund job (after `provider.Refund` returns the refund's id) and the provider's `refund.created` webhook. They can arrive in either order, and either can be retried. Both do the same thing, with the payment locked: insert the refund into `payment_refunds` (`ON CONFLICT (refund_id) DO NOTHING`), and only if that inserted a row, set `payments.amount_refunded` to the **sum** of the payment's refunds (`SetPaymentRefundedTotal`). The second writer finds the refund already there and changes nothing, so a refund is counted once whatever the order. A refund made in the provider's dashboard only arrives by webhook and is counted the same way. The refund job always marks itself done, even when the webhook got there first. Tests: `internal/payment/refund_race_test.go` (each order of job and webhook, two refunds in one batch, dashboard refunds).
+
+**A refund that fails later (MV-6).** Stripe can accept a refund and fail it days later (`refund.failed`). Then the refund's `payment_refunds` row gets `failed_at` (inserted already failed if no "created" came yet, so a late one can't count it), and the total is summed again from refunds that didn't fail: the payment goes back to `partially_refunded` or `captured`, and what's left to refund grows again. The order history gets one `payment` line ("The refund of £x failed …"), so the shop can refund again. A refund that comes back from `Refund` already `failed` or `canceled` is a job that gives up (job_failed alert). Tests: `internal/payment/refund_failed_test.go`. The Connect webhook in the Stripe dashboard must send `refund.failed`.
 
 ### Handling a webhook
 

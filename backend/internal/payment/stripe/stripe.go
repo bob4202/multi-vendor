@@ -268,5 +268,9 @@ func (s *Stripe) Refund(ctx context.Context, ref string, amount int64, idemKey s
 	if err != nil {
 		return "", stripeError(opRefund, err)
 	}
+	// Failed straight away: nothing went back, and trying again can't help.
+	if result.Status == stripeapi.RefundStatusFailed || result.Status == stripeapi.RefundStatusCanceled {
+		return "", fmt.Errorf("%w: stripe refund %s is %s", payment.ErrNotRefundable, result.ID, result.Status)
+	}
 	return result.ID, nil
 }

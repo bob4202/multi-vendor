@@ -94,6 +94,7 @@ func TestConnectWebhookEventsAreHandled(t *testing.T) {
 	objects := map[stripeapi.EventType]map[string]any{
 		stripeapi.EventTypeCheckoutSessionExpired:         {"id": "cs_1", "object": "checkout.session", "metadata": meta},
 		stripeapi.EventTypeRefundCreated:                  {"id": "re_1", "object": "refund", "payment_intent": "pi_1", "amount": 100, "status": "succeeded"},
+		stripeapi.EventTypeRefundFailed:                   {"id": "re_1", "object": "refund", "payment_intent": "pi_1", "amount": 100, "status": "failed", "failure_reason": "expired_or_canceled_card"},
 		stripeapi.EventTypeAccountUpdated:                 {"id": "acct_1", "object": "account", "charges_enabled": true},
 		stripeapi.EventTypeAccountApplicationDeauthorized: {"id": "ca_1", "object": "application"},
 	}

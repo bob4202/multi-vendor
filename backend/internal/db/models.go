@@ -354,6 +354,7 @@ type PaymentRefund struct {
 	RefundID  string             `json:"refund_id"`
 	Amount    int64              `json:"amount"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	FailedAt  pgtype.Timestamptz `json:"failed_at"`
 }
 
 type PlatformAdmin struct {
