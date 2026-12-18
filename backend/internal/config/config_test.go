@@ -16,6 +16,7 @@ func TestLoadStripe(t *testing.T) {
 		{"production test key", "stripe", "sk_test_abc", "whsec_x", "production", "test key"},
 		{"production live key", "stripe", "sk_live_abc", "whsec_x", "production", ""},
 		{"development test key", "stripe", "sk_test_abc", "whsec_x", "development", ""},
+		{"fake in production", "stripe,fake", "sk_live_abc", "whsec_x", "production", "fake in production"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

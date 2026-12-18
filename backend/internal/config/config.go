@@ -189,6 +189,11 @@ func Load() (Config, error) {
 			return cfg, err
 		}
 	}
+	// The fake's Pay page takes orders without money, and its Connect turns
+	// a shop on at once: never in production.
+	if cfg.AppEnv == "production" && slices.Contains(cfg.PaymentProviders, "fake") {
+		return cfg, fmt.Errorf("PAYMENT_PROVIDERS can't include fake in production")
+	}
 	if cfg.AppEnv == "production" && (strings.HasPrefix(cfg.StripeSecretKey, "sk_test_") || strings.HasPrefix(cfg.StripeSecretKey, "rk_test_")) {
 		return cfg, fmt.Errorf("STRIPE_SECRET_KEY is a test key; production needs a live key")
 	}
