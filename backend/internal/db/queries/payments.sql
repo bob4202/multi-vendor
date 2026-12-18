@@ -143,7 +143,7 @@ ORDER BY a.created_at DESC;
 -- Checkout and GET /v1/store/branch: the account that takes this branch's
 -- new payments, with its keys. No row = card is off, so no orders can be
 -- placed (card is the only payment method).
-SELECT a.id, a.provider, a.live, a.secret_key_enc, a.webhook_secret_enc
+SELECT a.id, a.provider, a.live, a.secret_key_enc, a.webhook_secret_enc, a.provider_account_id
 FROM branches b
 JOIN vendor_payment_accounts a ON a.vendor_id = b.vendor_id AND a.status = 'active'
 WHERE b.id = sqlc.arg(branch_id);
@@ -542,7 +542,7 @@ WHERE j.id IN (
   AND a.id = p.payment_account_id
 RETURNING j.id, j.payment_id, j.kind, j.amount, j.reason, j.attempts,
     p.order_id, p.payment_ref, p.status AS payment_status, p.amount_captured, p.amount_refunded,
-    a.id AS account_id, a.provider, a.live, a.secret_key_enc;
+    a.id AS account_id, a.provider, a.live, a.secret_key_enc, a.provider_account_id;
 
 -- name: MarkPaymentJobDone :exec
 UPDATE payment_jobs
@@ -602,7 +602,7 @@ LIMIT sqlc.arg(page_limit)::int;
 -- on purpose: rare, and their check just fails until the payment deadline
 -- (a new key can't help yet, see MV-7).
 SELECT p.id, p.order_id, p.provider, p.payment_account_id, p.provider_ref,
-    a.live, a.secret_key_enc
+    a.live, a.secret_key_enc, a.provider_account_id
 FROM payments p
 JOIN vendor_payment_accounts a ON a.id = p.payment_account_id
 WHERE p.status = 'created'

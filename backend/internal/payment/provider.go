@@ -3,6 +3,7 @@ package payment
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -115,4 +116,25 @@ type Connector interface {
 	VerifyCredentials(ctx context.Context) (AccountInfo, error)
 	RegisterWebhook(ctx context.Context, url string) (webhookID, secret string, err error)
 	DeleteWebhook(ctx context.Context, webhookID string) error
+}
+
+// build makes the provider for one account row. A Connect row (its shop's
+// provider account set) has no keys of its own: the platform key acts for
+// the shop. A pasted-key row decrypts its keys; hookEnc may be nil.
+func (s *Service) build(provider string, id uuid.UUID, live bool, keyEnc, hookEnc []byte, providerAccount *string) (Provider, error) {
+	c := Credentials{AccountID: id, Live: live}
+	if providerAccount != nil {
+		c.ProviderAccountID = *providerAccount
+		return s.providers.Build(provider, c)
+	}
+	var err error
+	if c.SecretKey, err = s.secret.Decrypt(keyEnc); err != nil {
+		return nil, fmt.Errorf("decrypt secret key for account %s: %w", id, err)
+	}
+	if hookEnc != nil {
+		if c.WebhookSecret, err = s.secret.Decrypt(hookEnc); err != nil {
+			return nil, fmt.Errorf("decrypt webhook secret for account %s: %w", id, err)
+		}
+	}
+	return s.providers.Build(provider, c)
 }
