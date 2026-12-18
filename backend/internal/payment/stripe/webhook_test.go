@@ -33,7 +33,8 @@ func stripeEvent(t *testing.T, id, typ string, object map[string]any) []byte {
 }
 
 // parse signs body with secret as Stripe would at time at, and hands it to
-// ParseWebhook on a provider whose webhook secret is testWebhookSecret.
+// verifyWebhook then paymentEvent, as the Connect webhook does, with
+// testWebhookSecret.
 func parse(t *testing.T, body []byte, secret string, at time.Time) (payment.Event, bool, error) {
 	t.Helper()
 	signed := webhook.GenerateTestSignedPayload(&webhook.UnsignedPayload{
@@ -41,8 +42,11 @@ func parse(t *testing.T, body []byte, secret string, at time.Time) (payment.Even
 	})
 	r := httptest.NewRequest("POST", "/v1/webhooks/stripe/acct", bytes.NewReader(body))
 	r.Header.Set("Stripe-Signature", signed.Header)
-	s := &Stripe{webhookSecret: testWebhookSecret}
-	return s.ParseWebhook(r, body)
+	e, err := verifyWebhook(r, body, testWebhookSecret)
+	if err != nil {
+		return payment.Event{}, false, err
+	}
+	return paymentEvent(e, body)
 }
 
 func TestParseWebhook(t *testing.T) {
@@ -195,16 +199,14 @@ func TestParseWebhookRejects(t *testing.T) {
 		tampered := bytes.Replace(body, []byte("payment_intent.canceled"), []byte("payment_intent.succeeded"), 1)
 		r := httptest.NewRequest("POST", "/", bytes.NewReader(tampered))
 		r.Header.Set("Stripe-Signature", signed.Header)
-		s := &Stripe{webhookSecret: testWebhookSecret}
-		if _, _, err := s.ParseWebhook(r, tampered); err == nil {
+		if _, err := verifyWebhook(r, tampered, testWebhookSecret); err == nil {
 			t.Error("want an error")
 		}
 	})
 
 	t.Run("no signature header", func(t *testing.T) {
 		r := httptest.NewRequest("POST", "/", bytes.NewReader(body))
-		s := &Stripe{webhookSecret: testWebhookSecret}
-		if _, _, err := s.ParseWebhook(r, body); err == nil {
+		if _, err := verifyWebhook(r, body, testWebhookSecret); err == nil {
 			t.Error("want an error")
 		}
 	})

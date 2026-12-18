@@ -2,9 +2,6 @@ package payment_test
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
-	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -14,155 +11,26 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"ecommerce/backend/internal/crypto"
 	"ecommerce/backend/internal/db"
 	"ecommerce/backend/internal/payment"
 	"ecommerce/backend/internal/payment/fake"
 )
 
-// notConnector is a provider that can take payments but can't be connected
-// from the portal (no VerifyCredentials).
-type notConnector struct{ payment.Provider }
-
 func testRegistry() payment.Registry {
-	return payment.Registry{
-		"fake": fake.New,
-		"plain": func(payment.Credentials) (payment.Provider, error) {
-			return notConnector{}, nil
-		},
-	}
+	return payment.Registry{"fake": fake.New}
 }
 
-func testSecretBox(t *testing.T) *crypto.SecretBox {
-	t.Helper()
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		t.Fatal(err)
-	}
-	box, err := crypto.NewSecretBox(base64.StdEncoding.EncodeToString(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return box
-}
-
-func testService(t *testing.T, pool *pgxpool.Pool, appEnv string) *payment.Service {
+func testService(t *testing.T, pool *pgxpool.Pool) *payment.Service {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return payment.NewService(pool, testRegistry(), testSecretBox(t), 0, logger).
-		WithConnect(appEnv, "https://example.com")
+	return payment.NewService(pool, testRegistry(), 0, logger)
 }
 
-// Every refusal happens before anything is saved, so these need no
-// database: the service has none, and would fail if it tried.
-func TestConnectAccountRefuses(t *testing.T) {
-	tests := []struct {
-		name      string
-		appEnv    string
-		provider  string
-		key       string
-		wantField string
-	}{
-		{"provider not offered", "development", "paypal", "fake_sk_test_12345678", "provider"},
-		{"provider can't be connected", "development", "plain", "fake_sk_test_12345678", "provider"},
-		{"no key", "development", "fake", "", "secret_key"},
-		{"only spaces", "development", "fake", "           ", "secret_key"},
-		{"too short", "development", "fake", "abc", "secret_key"},
-		{"provider rejects the key", "development", "fake", fake.RejectedKey, "secret_key"},
-		{"test key in production", "production", "fake", "fake_sk_test_12345678", "secret_key"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := testService(t, nil, tt.appEnv)
-			_, err := svc.ConnectAccount(context.Background(), payment.ConnectInput{
-				VendorID: uuid.New(), UserID: uuid.New(), Provider: tt.provider, SecretKey: tt.key,
-			})
-			var ve *payment.ValidationError
-			if !errors.As(err, &ve) {
-				t.Fatalf("want a ValidationError, got %v", err)
-			}
-			if len(ve.Issues) != 1 || ve.Issues[0].Field != tt.wantField {
-				t.Fatalf("issues = %+v, want one on %q", ve.Issues, tt.wantField)
-			}
-		})
-	}
-}
-
-// The happy path saves the account. Requires DATABASE_URL (a migrated
-// database).
-func TestConnectAccountSaves(t *testing.T) {
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		t.Skip("DATABASE_URL not set; skipping integration test")
-	}
-	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
-	if err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	defer pool.Close()
-	q := db.New(pool)
-
-	suffix := strings.ToLower(uuid.NewString()[:8])
-	vendor, err := q.CreateVendor(ctx, db.CreateVendorParams{Slug: "test-pay-" + suffix, Name: "Pay Test"})
-	if err != nil {
-		t.Fatalf("create vendor: %v", err)
-	}
-
-	tests := []struct {
-		name     string
-		appEnv   string
-		key      string
-		wantLive bool
-	}{
-		// Spaces around a pasted key are trimmed before anything else.
-		{"test key outside production", "development", "  fake_sk_test_abcd1234  ", false},
-		{"live key in production", "production", "fake_sk_live_wxyz9876", true},
-	}
-	var previous uuid.UUID
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := testService(t, pool, tt.appEnv)
-			acc, err := svc.ConnectAccount(ctx, payment.ConnectInput{
-				VendorID: vendor.ID, Provider: "fake", SecretKey: tt.key,
-			})
-			if err != nil {
-				t.Fatalf("ConnectAccount: %v", err)
-			}
-			key := strings.TrimSpace(tt.key)
-			if acc.Status != "active" || acc.Live != tt.wantLive || acc.KeyLast4 != key[len(key)-4:] {
-				t.Errorf("account = %+v", acc)
-			}
-			if acc.DisplayName != "Fake Test Shop" {
-				t.Errorf("display name = %q, want the provider's", acc.DisplayName)
-			}
-
-			row, err := q.GetVendorPaymentAccountCredentials(ctx, acc.ID)
-			if err != nil {
-				t.Fatalf("read back: %v", err)
-			}
-			if row.Status != "active" || row.WebhookSecretEnc == nil || row.Live != tt.wantLive || row.VendorID != vendor.ID {
-				t.Errorf("row = status %s live %v vendor %s", row.Status, row.Live, row.VendorID)
-			}
-			if strings.Contains(string(row.SecretKeyEnc), key) {
-				t.Error("the key is stored in plain text")
-			}
-			// Connecting again retires the vendor's earlier account.
-			if previous != uuid.Nil {
-				old, err := q.GetVendorPaymentAccountCredentials(ctx, previous)
-				if err != nil || old.Status != "disabled" {
-					t.Errorf("earlier account: status %q err %v, want disabled", old.Status, err)
-				}
-			}
-			previous = acc.ID
-		})
-	}
-}
-
-// MV-92: connect, change and remove each save one alert, saying who did it.
-// Only a working ('active') key counts as changed or removed: a row left
-// 'invalid' by a failed connect doesn't.
-func TestPaymentKeyAlerts(t *testing.T) {
+// MV-92: connect and remove each save one alert, saying who did it. Only a
+// working ('active') account counts as removed: an 'invalid' row (the shop
+// cut us off) doesn't. Connects through the fake sign-up, which turns the
+// shop on at once, the way Stripe's "ready" event does.
+func TestPaymentAccountAlerts(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		t.Skip("DATABASE_URL not set; skipping integration test")
@@ -186,7 +54,7 @@ func TestPaymentKeyAlerts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create owner: %v", err)
 	}
-	svc := testService(t, pool, "development")
+	svc := testService(t, pool).WithOnboarding(fake.Onboarder{}, "")
 
 	// alerts lists this vendor's alerts as "kind by", oldest first.
 	alerts := func() []string {
@@ -207,22 +75,14 @@ func TestPaymentKeyAlerts(t *testing.T) {
 		}
 		return got
 	}
-	connect := func(key string) {
+	connect := func() {
 		t.Helper()
-		if _, err := svc.ConnectAccount(ctx, payment.ConnectInput{
-			VendorID: vendor.ID, UserID: owner.ID, Provider: "fake", SecretKey: key,
-		}); err != nil {
-			t.Fatalf("ConnectAccount: %v", err)
+		link, err := svc.StartStripeOnboarding(ctx, vendor.ID, owner.ID)
+		if err != nil {
+			t.Fatalf("connect: %v", err)
 		}
-	}
-
-	// failedConnect leaves the row a connect that failed halfway leaves.
-	failedConnect := func() {
-		t.Helper()
-		if _, err := pool.Exec(ctx, `INSERT INTO vendor_payment_accounts
-			(vendor_id, provider, live, secret_key_enc, secret_key_last4, status, last_error)
-			VALUES ($1, 'fake', false, '\x00', 'fail', 'invalid', 'Try again.')`, vendor.ID); err != nil {
-			t.Fatal(err)
+		if link.URL != "/vendor/payments/stripe/return" {
+			t.Errorf("fake sign-up link = %q, want the portal's return page", link.URL)
 		}
 	}
 	disconnect := func(user uuid.UUID) {
@@ -231,25 +91,43 @@ func TestPaymentKeyAlerts(t *testing.T) {
 			t.Fatalf("DisconnectAccount: %v", err)
 		}
 	}
+	// cutOff leaves the account as a shop that disconnected us leaves it.
+	cutOff := func() {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE vendor_payment_accounts SET status = 'invalid'
+			WHERE vendor_id = $1 AND status = 'active'`, vendor.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	by := "Ann Owner (" + owner.Email + ")"
-	failedConnect()
-	connect("fake_sk_test_first1234") // the failed try doesn't make this a change
-	connect("fake_sk_test_second567")
+	connect()
+	if acc, err := svc.CurrentAccount(ctx, vendor.ID); err != nil || acc == nil || acc.Status != "active" || acc.Provider != "fake" {
+		t.Fatalf("after connect: %+v %v, want an active fake account", acc, err)
+	}
+	if _, err := svc.StartStripeOnboarding(ctx, vendor.ID, owner.ID); err != payment.ErrAlreadyConnected {
+		t.Errorf("second connect: %v, want ErrAlreadyConnected", err)
+	}
 	disconnect(owner.ID)
 	disconnect(uuid.Nil) // nothing left to remove
-	failedConnect()
-	disconnect(uuid.Nil) // only a failed connect to remove
+	connect()            // reuses the same fake account
+	cutOff()
+	disconnect(uuid.Nil) // only an account that was already off
 
-	want := []string{"key_connected " + by, "key_changed " + by, "key_removed " + by}
+	want := []string{"key_connected " + by, "key_removed " + by, "key_connected " + by}
 	got := alerts()
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("alerts = %q, want %q", got, want)
 	}
+	var accounts int
+	if err := pool.QueryRow(ctx, `SELECT count(DISTINCT provider_account_id) FROM vendor_payment_accounts
+		WHERE vendor_id = $1`, vendor.ID).Scan(&accounts); err != nil || accounts != 1 {
+		t.Errorf("shop accounts = %d (%v), want 1: a reconnect reuses the account", accounts, err)
+	}
 }
 
-// MV-96: the table takes Connect rows (an acct_… id, no key), refuses rows
-// with neither, and lets one Stripe account be active for one vendor only.
+// MV-96/MV-100: every row is a shop account (no row without one), and one
+// shop account is active for one vendor only.
 func TestConnectAccountRows(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -285,7 +163,7 @@ func TestConnectAccountRows(t *testing.T) {
 		t.Fatalf("active Connect row refused: %v", err)
 	}
 	if err := insert(a, nil, "connecting"); err == nil {
-		t.Error("a row with neither a key nor a Stripe account was saved")
+		t.Error("a row without a shop account was saved")
 	}
 	if err := insert(b, &acct, "active"); err == nil {
 		t.Error("one Stripe account is active for two vendors")

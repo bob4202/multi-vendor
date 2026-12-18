@@ -451,16 +451,12 @@ type VendorPaymentAccount struct {
 	Provider          string             `json:"provider"`
 	Live              bool               `json:"live"`
 	DisplayName       *string            `json:"display_name"`
-	SecretKeyEnc      []byte             `json:"secret_key_enc"`
-	SecretKeyLast4    *string            `json:"secret_key_last4"`
-	WebhookID         *string            `json:"webhook_id"`
-	WebhookSecretEnc  []byte             `json:"webhook_secret_enc"`
 	Status            string             `json:"status"`
 	LastError         *string            `json:"last_error"`
 	CreatedBy         pgtype.UUID        `json:"created_by"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	ProviderAccountID *string            `json:"provider_account_id"`
+	ProviderAccountID string             `json:"provider_account_id"`
 }
 
 type VendorSession struct {

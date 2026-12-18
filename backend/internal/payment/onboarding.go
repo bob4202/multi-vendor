@@ -16,9 +16,11 @@ import (
 )
 
 // Onboarder is the platform's side of Stripe Connect: signing shops up,
-// and reading the one Connect webhook. Only Stripe does this; the
-// interface lets tests stand in for it.
+// and reading the one Connect webhook. Stripe does it for real; the fake
+// provider acts like it locally (fake.Onboarder), and tests stand in too.
 type Onboarder interface {
+	// Provider is the registry name the shop accounts belong to.
+	Provider() string
 	// CreateAccount makes the shop's Stripe account. The same idemKey
 	// returns the same account, so a retry never makes a second one.
 	CreateAccount(ctx context.Context, idemKey string) (accountID string, live bool, err error)
@@ -84,12 +86,23 @@ func (s *Service) WithOnboarding(o Onboarder, portalBaseURL string) *Service {
 // Coming back from Stripe changes nothing here: the account turns active
 // only when Stripe's event says it can take payments (MV-99).
 func (s *Service) StartStripeOnboarding(ctx context.Context, vendorID, userID uuid.UUID) (OnboardingLink, error) {
-	if s.onboarder == nil || s.portalBaseURL == "" {
+	fake := s.onboarder != nil && s.onboarder.Provider() == fakeProvider
+	if s.onboarder == nil || (s.portalBaseURL == "" && !fake) {
 		return OnboardingLink{}, ErrOnboardingOff
 	}
 	accountID, err := s.connectAccountFor(ctx, vendorID, userID, "")
 	if err != nil {
 		return OnboardingLink{}, err
+	}
+	if fake {
+		// The fake has no sign-up pages or webhook: the shop is ready at
+		// once, and the owner goes straight back to the portal (a path on
+		// the portal itself, so no PORTAL_BASE_URL is needed).
+		ready := ConnectEvent{ID: "fake_ready_" + accountID, Account: accountID, Change: AccountReady}
+		if err := s.applyConnectEvent(ctx, fakeProvider, ready); err != nil {
+			return OnboardingLink{}, err
+		}
+		return OnboardingLink{URL: stripeReturnPath, ExpiresAt: s.now().Add(time.Hour)}, nil
 	}
 	link := func() (string, time.Time, error) {
 		return s.onboarder.OnboardingLink(ctx, accountID,
@@ -130,7 +143,8 @@ func (s *Service) connectAccountFor(ctx context.Context, vendorID, userID uuid.U
 	if err := q.LockVendorStripeOnboarding(ctx, vendorID); err != nil {
 		return "", fmt.Errorf("stripe onboarding: lock: %w", err)
 	}
-	existing, err := q.GetVendorConnectAccount(ctx, vendorID)
+	provider := s.onboarder.Provider()
+	existing, err := q.GetVendorConnectAccount(ctx, db.GetVendorConnectAccountParams{VendorID: vendorID, Provider: provider})
 	found := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", fmt.Errorf("stripe onboarding: find account: %w", err)
@@ -161,15 +175,16 @@ func (s *Service) connectAccountFor(ctx context.Context, vendorID, userID uuid.U
 	}
 	if lost != "" {
 		if err := q.DisableLostConnectAccount(ctx, db.DisableLostConnectAccountParams{
-			VendorID: vendorID, ProviderAccountID: &lost,
+			VendorID: vendorID, ProviderAccountID: lost,
 		}); err != nil {
 			return "", fmt.Errorf("stripe onboarding: retire lost account: %w", err)
 		}
 	}
 	if err := q.CreateVendorConnectAccount(ctx, db.CreateVendorConnectAccountParams{
 		VendorID:          vendorID,
+		Provider:          provider,
 		Live:              live,
-		ProviderAccountID: &accountID,
+		ProviderAccountID: accountID,
 		CreatedBy:         pgtype.UUID{Bytes: userID, Valid: userID != uuid.Nil},
 	}); err != nil {
 		return "", fmt.Errorf("stripe onboarding: save account: %w", err)

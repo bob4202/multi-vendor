@@ -12,7 +12,7 @@ This follows the decision already in [`api.md`](api.md) (Customer side): **hold 
 
 Four decisions shape the rest of this guide:
 
-- **Each vendor brings their own keys.** A vendor's owner pastes their own Stripe (later Dojo) secret key into the vendor portal. Money goes straight to the vendor's account, the vendor pays the provider's fees, and the platform never holds funds. We store the key encrypted, build a provider client per vendor for each call, and register a webhook in the vendor's account for them.
+- **Each shop takes payments on its own account.** A vendor's owner signs up with Stripe (later Dojo) from the vendor portal, using Stripe Connect. Money goes straight to the shop's account, the shop pays the provider's fees, and the platform never holds funds. We store only the shop's account id (no secret), build a provider client per shop for each call, and get all payment events through the platform's one Connect webhook.
 - **Hosted payment page first** (Stripe Checkout, later Dojo's hosted checkout). Card data never touches our servers or the Next app, and the frontend needs no Stripe SDK. Every provider fits one shape: "create a session, get a redirect URL".
 - **Payment state lives in its own table**, not in `orders.status`. An order gets one new status, `awaiting_payment`, so the shop never sees an unpaid card order.
 - **Capture, void and refund run through a job queue**, the same pattern as `notification_outbox`. A slow or failing provider never blocks a vendor's button press, and retries are safe.
@@ -29,7 +29,7 @@ Ordering works end to end, but no payment code, columns or config exist yet. The
 | Timeouts         | `ExpireOverdue` (5 min accept), `ExpireUncollected` (no-show), substitution expiry | `internal/store/service.go` `RunExpiry`            | One more job: expire unpaid `awaiting_payment` orders              |
 | Substitutions    | `charged_total` per line; subtotal = sum of `charged_total`                        | `internal/store/substitutions.go`                  | The amount to capture at `ready`                                   |
 | Background work  | `notification_outbox` with `FOR UPDATE SKIP LOCKED`                                | migration `0011`, `internal/notify`                | Copy the pattern for `payment_jobs`                                |
-| Secrets at rest  | `crypto.SecretBox` (AES-256-GCM, `APP_ENCRYPTION_KEY`) for inventory system keys          | `internal/crypto/secret.go`, `httpapi/branches.go` | Encrypt vendors' provider keys and webhook secrets                 |
+| Secrets at rest  | `crypto.SecretBox` (AES-256-GCM, `APP_ENCRYPTION_KEY`) for inventory system keys          | `internal/crypto/secret.go`, `httpapi/branches.go` | Not used for payments: shop accounts hold no secrets               |
 | Live updates     | Postgres trigger, `NOTIFY order_events`, SSE to customer and vendor                | `internal/events`, `httpapi/live.go`               | Payment changes touch `orders`, so screens update for free         |
 | Checkout UI      | `/checkout` form, `placeOrder` server action, swipe to confirm                     | `frontend/app/(storefront)/checkout`               | Payment method choice, then a redirect                             |
 | Order page       | `/orders/[id]` with countdown, SSE, `useLive`                                      | `frontend/components/order`                        | "Confirming payment" and "payment failed, try again" states        |
@@ -41,8 +41,8 @@ Use a **service with pluggable providers**, not a "payment controller" that know
 ```mermaid
 flowchart TD
   SF["Storefront (Next server)<br/>checkout, order page"] --> H
-  VP["Vendor portal (Next server)<br/>status changes, refunds, payment keys"] --> H
-  H["HTTP handlers (httpapi)<br/>orders, payment-session, refunds,<br/>/v1/webhooks/:provider/:account_id"]
+  VP["Vendor portal (Next server)<br/>status changes, refunds, payment account"] --> H
+  H["HTTP handlers (httpapi)<br/>orders, payment-session, refunds,<br/>/v1/webhooks/stripe/connect"]
   H --> R["Order rules<br/>store, portal"]
   H --> S["payment.Service<br/>states, amounts, events"]
   R --> S
@@ -64,16 +64,17 @@ Only the adapters inside the provider box know about a provider. Everything abov
 
 ```
 backend/internal/payment/
-  provider.go      // Provider + Connector interfaces, shared types (Session, Event, errors)
+  provider.go      // Provider interface, shared types (Session, Event, errors)
   registry.go      // map[name]Factory, filled in main.go from PAYMENT_PROVIDERS
-  service.go       // StartCheckout, HandleEvent, Connect, QueueCapture/Void/Refund
+  onboarding.go    // Onboarder interface (sign-up and the Connect webhook), StartStripeOnboarding
+  service.go       // StartCheckout, HandleEvent, QueueCapture/Void/Refund
   jobs.go          // payment_jobs worker (capture, void, refund, retries)
   stripe/stripe.go // Stripe adapter
   dojo/dojo.go     // later
   fake/fake.go     // in-memory provider for tests and local dev
 backend/internal/httpapi/
   payments.go      // payment-session, vendor refunds, vendor payment settings
-  webhooks.go      // POST /v1/webhooks/{provider}/{account_id}
+  webhooks.go      // POST /v1/webhooks/stripe/connect
 ```
 
 ### The interface
@@ -97,9 +98,9 @@ type Provider interface {
     // Refund returns money from a captured payment.
     Refund(ctx context.Context, ref string, amount int64, idemKey string) (refundRef string, err error)
 
-    // ParseWebhook checks the signature and maps the provider's event to ours.
-    // ok = false for events we don't care about.
-    ParseWebhook(r *http.Request, body []byte) (ev Event, ok bool, err error)
+    // CheckSession asks what became of a session, for when its event never came.
+    // ok = false while the session is still open.
+    CheckSession(ctx context.Context, sessionID string) (ev Event, ok bool, err error)
 }
 
 type SessionInput struct {
@@ -140,53 +141,38 @@ type Event struct {
 }
 ```
 
-### Per-vendor credentials (bring your own keys)
+### Per-shop accounts (Stripe Connect)
 
-There's no global provider. The registry holds a **factory** per provider name, and the service builds a provider from one vendor's decrypted keys for each call.
+There's no global provider. The registry holds a **factory** per provider name, and the service builds a provider for one shop account for each call.
 
 ```go
-// Credentials are decrypted from vendor_payment_accounts for one call.
+// Credentials say which shop account a provider acts for.
+// The platform's own key comes from config; a shop's row holds no secrets.
 type Credentials struct {
-    AccountID     uuid.UUID // vendor_payment_accounts.id
-    SecretKey     string
-    WebhookSecret string
-    Live          bool
+    AccountID         uuid.UUID // vendor_payment_accounts.id
+    ProviderAccountID string    // the shop's account on the provider (acct_...)
+    Live              bool
 }
 
-// Factory builds a Provider for one vendor's keys. No network calls.
+// Factory builds a Provider for one shop account. No network calls.
 type Factory func(c Credentials) (Provider, error)
 
 // Registry maps "stripe", "dojo", "fake" to their factory.
 type Registry map[string]Factory
-
-// Connector is what the vendor "connect" screen needs. Every
-// bring-your-own-key provider implements it next to Provider.
-type Connector interface {
-    // VerifyCredentials makes one harmless read call to prove the key works.
-    VerifyCredentials(ctx context.Context) (AccountInfo, error)
-    // RegisterWebhook creates our endpoint in the vendor's account and
-    // returns its signing secret.
-    RegisterWebhook(ctx context.Context, url string) (webhookID, secret string, err error)
-    DeleteWebhook(ctx context.Context, webhookID string) error
-}
-
-type AccountInfo struct {
-    DisplayName string // business name from the provider, shown to the owner
-    Live        bool   // live key or test key
-}
 ```
 
-- **Which account to use:** a new checkout uses the vendor's `active` account. Capture, void, refund and webhooks use the account stored on the payment row, even if the vendor has since changed keys.
-- **Encryption:** reuse `crypto.SecretBox` and `APP_ENCRYPTION_KEY`, as branch inventory system keys already do (`httpapi/branches.go`). Decrypt only inside `payment.Service`, right before the call.
-- **Never return a key.** Endpoints show the provider, test or live, and the last 4 characters.
-- **Stripe gotcha:** never set the global `stripe.Key`. Create a client per call with the vendor's key, or one vendor's request could use another vendor's key under load.
+Sign-up and the one platform webhook are a second interface, `payment.Onboarder` (`internal/payment/onboarding.go`): `Provider`, `CreateAccount`, `OnboardingLink` and `ParseConnectWebhook`.
+
+- **Which account to use:** a new checkout uses the vendor's `active` account. Capture, void, refund and webhooks use the account stored on the payment row, even if the vendor has since reconnected.
+- **No secrets on the row.** A shop's row holds only its provider account id. The platform key and webhook secret live in `.env`. `crypto.SecretBox` is not used for payments; it still encrypts the stock system's keys for branches (`internal/sync`).
+- **Stripe gotcha:** never set the global `stripe.Key`. Create a client per call, with the shop's account named on every request, or one shop's request could act on another shop's account under load.
 - **Stripe logging:** stripe-go prints its own `[ERROR] Request error…` line for every Stripe error, outside our logger. Clients are built with `quietBackends` (logger level `LevelNull`) so it doesn't; we log what matters ourselves.
 
 ### Rules for the service
 
 - **Never call a provider inside a database transaction.** Write our row first, call the provider with our id as the idempotency key, then update the row. A crash in between is fixed by the retry or by the webhook.
 - **Webhooks are the source of truth** for "paid". The customer coming back to the success URL only shows a "confirming" screen.
-- **Each payment row points at the vendor payment account it was made with.** Switching a vendor from Stripe to Dojo, or to new keys, must not break capture or refund of orders already held.
+- **Each payment row points at the vendor payment account it was made with.** Switching a vendor from Stripe to Dojo, or to a new account, must not break capture or refund of orders already held.
 - `payment.Service` depends on `store`/`portal` through small callbacks (e.g. `OnAuthorised(orderID)`), so `payment` doesn't import the order packages and there's no import cycle.
 
 ## Data model
@@ -200,26 +186,23 @@ ALTER TABLE orders
 
 -- Add 'awaiting_payment' to orders_status_check (drop + re-add the constraint).
 
--- Each vendor's own provider keys (bring your own).
+-- Each vendor's own provider account (Stripe Connect). No secrets are stored.
 CREATE TABLE vendor_payment_accounts (
     id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     vendor_id          UUID NOT NULL REFERENCES vendors(id),
     provider           TEXT NOT NULL,           -- 'stripe', 'dojo', 'fake'
-    live               BOOLEAN NOT NULL,        -- live key or test key
+    provider_account_id TEXT NOT NULL,          -- the shop's account at the provider (acct_...)
+    live               BOOLEAN NOT NULL,        -- live account or test account
     display_name       TEXT,                    -- business name from the provider
-    secret_key_enc     BYTEA NOT NULL,          -- crypto.SecretBox
-    secret_key_last4   TEXT NOT NULL,           -- shown instead of the key
-    webhook_id         TEXT,                    -- our endpoint in their account
-    webhook_secret_enc BYTEA,                   -- its signing secret, encrypted
     status             TEXT NOT NULL DEFAULT 'connecting'
         CHECK (status IN ('connecting', 'active', 'disabled', 'invalid')),
-    last_error         TEXT,                    -- e.g. key revoked in Stripe
+    last_error         TEXT,                    -- e.g. the shop disconnected us in Stripe
     created_by         UUID REFERENCES vendor_users(id) ON DELETE SET NULL,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 -- One account takes new checkouts. Old rows stay, because held payments
--- still need their keys to capture, void or refund.
+-- still need their account to capture, void or refund.
 CREATE UNIQUE INDEX vendor_payment_accounts_one_active_idx
     ON vendor_payment_accounts (vendor_id) WHERE status = 'active';
 
@@ -294,7 +277,8 @@ Notes:
 - **Idempotency key** for every provider call is `payments.id` (session) or `payment_jobs.id` (capture, void, refund). A retried job sends the same key, so the provider never charges twice.
 - **Order history**: write an `order_status_events` row for payment milestones. Add `'payment'` to the `kind` check so the vendor timeline shows "Card held £24.50", "Captured £22.10", "Refunded £5.00".
 - **Notifications**: the trigger already queues `status_<status>` emails. Make sure no email goes out for `awaiting_payment`, and add a `payment_failed` kind if you want to nudge the customer.
-- **Changing or removing keys:** connecting new keys sets the old row to `disabled`. A `disabled` row takes no new checkouts but still captures, voids and refunds its own payments. Only delete its webhook once none of its payments are `authorised` or `capture_failed`. If a call fails with an authentication error (the vendor revoked the key), mark the row `invalid`, hide card at checkout, and show the owner a "reconnect" warning.
+- **Changing or removing the account:** connecting a new Stripe account sets the old row to `disabled`. A `disabled` row takes no new checkouts but still captures, voids and refunds its own payments. If Stripe says the shop disconnected us (`account_invalid`), mark the row `invalid`, hide card at checkout, and show the owner a "reconnect" warning.
+- **Old pasted-key rows (migration `0020_remove_pasted_keys`):** it dropped the key and webhook columns and made `provider_account_id` required. Fake rows got `acct_fake_<vendor id without dashes>`. Old Stripe rows were set to `disabled` with `retired_key_<row id>` and a `last_error` telling the owner to connect with Stripe. They stay only for payments that point at them.
 
 ## Order and payment lifecycle
 
@@ -385,12 +369,13 @@ The Next server builds `success_url` and `cancel_url` from the request host, so 
 ### Webhooks
 
 ```
-POST /v1/webhooks/{provider}/{account_id}   e.g. /v1/webhooks/stripe/6f1c…
-  No storefront key. account_id picks the vendor's webhook secret;
-  unknown account, or provider doesn't match → 404.
-  Signature checked by the provider adapter on the raw body.
-  → 200 once stored (also for duplicates and events we ignore)
+POST /v1/webhooks/stripe/connect
+  No storefront key. One webhook for every shop, signed with the
+  platform's STRIPE_CONNECT_WEBHOOK_SECRET. The event names the shop's account.
+  Signature checked on the raw body.
+  → 200 once stored (also for duplicates, events we ignore and unknown accounts)
   → 400 bad signature
+  → 404 Stripe Connect is off on this server
   → 500 only when our database fails, so the provider retries
 ```
 
@@ -411,18 +396,12 @@ POST /v1/vendor/branches/{id}/orders/{orderId}/refunds    (owner, manager)
 
 GET    /v1/vendor/payments            (owner, manager: ViewPayments)
   → { "provider": "stripe", "live": true, "display_name": "Grocery Shop Ltd" | null,
-      "key_last4": "x9Qa", "status": "active" | "invalid",
+      "status": "connecting" | "active" | "invalid",
       "last_error": null, "connected_at": "..." } | null
 
-PUT    /v1/vendor/payments            (owner only: ManagePayments)
-  { "provider": "stripe", "secret_key": "rk_live_..." }
-  → 200 the account as above
-  Steps: see "Connecting a vendor's Stripe account" below
-  422 field secret_key: "Enter your secret key" | "The provider rejected this key" |
-      "Test keys can't be used here. Use your live key" (APP_ENV=production)
-  422 field provider: not one of the enabled providers, or can't be connected
-  409 another connect for the same vendor finished first
-  502 the provider is down or timed out (not the owner's fault)
+POST   /v1/vendor/payments/stripe/onboarding   (owner only: ManagePayments)
+  → 200 { "url": "...", "expires_at": "..." }
+  Steps: see "Stripe Connect sign-up" below. Full contract in api.md.
 
 DELETE /v1/vendor/payments            (owner only)
   → 204; card checkout turns off, payments already held still finish
@@ -432,23 +411,22 @@ DELETE /v1/vendor/payments            (owner only)
 
 ```
 GET  /v1/admin/vendors/{id}/payments   → same shape as the vendor GET, read-only
-  Admins never see or set keys. An invalid account shows on the
+  Admins cannot connect or change the account. An invalid account shows on the
   overview's "needs attention" list.
 ```
 
 ### Config (`backend/.env`)
 
-- `PAYMENT_PROVIDERS=stripe`: which providers vendors may choose (`fake` locally)
-- `APP_ENV`: `development`, `staging` or `production` (required). Production refuses test keys.
-- `PUBLIC_WEBHOOK_BASE_URL`: the public address webhook URLs are built from. Required when a provider other than `fake` is enabled
-- `PAYMENT_WINDOW_MINUTES` (30), `PAYMENT_CAPTURE_EARLY_DAYS` (5)
-- `STRIPE_DEV_WEBHOOK_SECRET`: development only, overrides stored secrets so `stripe listen` works
+- `PAYMENT_PROVIDERS=stripe`: which providers are on (`fake` locally)
+- `APP_ENV`: `development`, `staging` or `production` (required). Production refuses a test platform key.
+- `STRIPE_SECRET_KEY` (the platform key), `STRIPE_CONNECT_WEBHOOK_SECRET`, `PORTAL_BASE_URL`: needed when `stripe` is enabled
+- `PAYMENT_WINDOW_MINUTES` (30)
 
-No provider keys live in `.env`; they belong to each vendor.
+Shops hold no keys. Only the platform's Stripe key and webhook secret live in `.env`.
 
 ## Stripe implementation
 
-Use **Stripe Checkout** (hosted page) with a manually captured PaymentIntent, via the official `github.com/stripe/stripe-go` library. Built in `internal/payment/stripe` (PAY-24) on stripe-go v87, with one client per call built from that vendor's key (never the global `stripe.Key`).
+Use **Stripe Checkout** (hosted page) with a manually captured PaymentIntent, via the official `github.com/stripe/stripe-go` library. Built in `internal/payment/stripe` (PAY-24) on stripe-go v87, with one client per call that uses the platform key and names the shop's account (never the global `stripe.Key`).
 
 ### Interface method to Stripe call
 
@@ -458,7 +436,7 @@ Use **Stripe Checkout** (hosted page) with a manually captured PaymentIntent, vi
 | `Capture`       | Capture PaymentIntent                                    | `amount_to_capture` = order total after substitutions; the rest is released automatically. Idempotency key = `payment_jobs.id`                                                                                                                                                         |
 | `Void`          | Cancel PaymentIntent                                     | Only while uncaptured. Already cancelled counts as done. Idempotency key = `payment_jobs.id`                                                                                                                                                                                            |
 | `Refund`        | Create Refund                                            | `payment_intent`, `amount`, idempotency key = `payment_jobs.id`                                                                                                                                                                                                                        |
-| `ParseWebhook`  | `webhook.ConstructEventWithOptions(body, Stripe-Signature, secret, …)` | Read the raw body before any JSON decoding. `IgnoreAPIVersionMismatch: true`: a vendor's account may send an older API version, which plain `ConstructEvent` refuses |
+| `ParseConnectWebhook` (on `Onboarder`) | `webhook.ConstructEventWithOptions(body, Stripe-Signature, secret, …)` | Read the raw body before any JSON decoding. `IgnoreAPIVersionMismatch: true`: a shop's account may send an older API version, which plain `ConstructEvent` refuses |
 
 ### Webhook events to map
 
@@ -494,7 +472,7 @@ Two writers report each refund: the refund job (after `provider.Refund` returns 
 
 ### Handling a webhook
 
-1. Load the account from `{account_id}`, decrypt its webhook secret, read the raw body, call `ParseWebhook`. Bad signature → 400.
+1. Read the raw body and call `ParseConnectWebhook` (the signature is checked with the platform secret). Bad signature → 400. Find the shop's rows from the event's account id (see "The Connect webhook").
 2. `INSERT INTO payment_events … ON CONFLICT DO NOTHING`. Already there → 200, stop.
 3. In one transaction: lock the `payments` row (`FOR UPDATE`), apply the event only if it moves the status forward, and update the order (e.g. `awaiting_payment` → `pending` with a fresh `accept_deadline`).
 4. If the order was already cancelled when `authorised` arrives (customer paid after the deadline), queue a `void` straight away.
@@ -502,11 +480,10 @@ Two writers report each refund: the refund job (after `provider.Refund` returns 
 
 ### Stripe Connect settings (MV-11)
 
-We are moving from each shop pasting its own key to Stripe Connect (Standard accounts, direct charges: the shop stays the seller).
+Shops connect through Stripe Connect (direct charges: the shop stays the seller). Accounts are made with Stripe's Accounts v2 API, because Stripe refuses new Connect accounts on v1: `dashboard: full`, the shop pays Stripe's fees and its own losses (`fees_collector` and `losses_collector` are `stripe`), with the merchant `card_payments` capability. That is what v1 called a Standard account. Payments still use the v1 APIs with the shop's `Stripe-Account` header.
 The platform has one key (`STRIPE_SECRET_KEY`) and one webhook secret (`STRIPE_CONNECT_WEBHOOK_SECRET`).
 Both are checked at startup when `PAYMENT_PROVIDERS` includes stripe, and production refuses a test key.
 Each shop's Stripe account id (`acct_...`) is stored on its `vendor_payment_accounts` row (`provider_account_id`).
-The pasted-key method below still works until it is removed in Connect 5 (MV-100).
 
 ### Stripe Connect sign-up (MV-97)
 
@@ -514,7 +491,7 @@ The pasted-key method below still works until it is removed in Connect 5 (MV-100
 
 1. Take a per-vendor lock (`pg_advisory_xact_lock`), so a second click waits for the first.
 2. Look for the vendor's Connect row. `active`: 409, nothing to do. `connecting` or `invalid`: reuse its Stripe account.
-3. None, or only `disabled` ones: reuse the old Stripe account if there is one, else create a Standard account with the idempotency key `connect-account-{vendor_id}`. Insert a `connecting` row and commit.
+3. None, or only `disabled` ones: reuse the old Stripe account if there is one, else create the account (Accounts v2) with the idempotency key `connect-account-{vendor_id}`. Insert a `connecting` row and commit.
 4. Create an Account Link to `{PORTAL_BASE_URL}/vendor/payments/stripe/return` (or `/refresh` when it expires). The paths are fixed in code, never taken from the request.
 5. If Stripe answers `account_invalid`, the shop disconnected us in Stripe and that account is gone for good. Turn its rows off (`DisableLostConnectAccount`), create a new account with the key `connect-account-{vendor_id}-{lost acct}` (the plain key would get the lost account back for 24 hours), and make the link for that.
 
@@ -534,7 +511,7 @@ Built in `payment.Service.HandleConnectWebhook` (`internal/payment/webhook.go`):
 2. An event with no `account` is about the platform itself: ignored.
 3. `account.updated` with `charges_enabled: true`: the shop's newest `connecting` row turns `active`, in the same transaction that retires its old account and queues the `key_connected` / `key_changed` email. Any other row status: nothing happens, so a resent or late event can't turn a lost account back on.
 4. `account.application.deauthorized` (the shop disconnected us in Stripe): the row turns `invalid` and the `account_invalid` email goes out, once. Held payments can't be captured any more: their capture jobs fail, the orders show `capture_failed`, and Stripe releases the holds itself after 7 days.
-5. Payment events: found through **any** row of that Stripe account (a payment may be from before a reconnect), never another account's. Then applied exactly as a shop's own webhook (`applyEvent`, deduped in `payment_events`).
+5. Payment events: found through **any** row of that Stripe account (a payment may be from before a reconnect), never another account's. Then applied with `applyEvent`, deduped in `payment_events`.
 6. An account we don't know: 200 and a log line, so Stripe stops resending.
 
 ### Payments on the shop's account (MV-98)
@@ -543,43 +520,37 @@ A Connect account's provider uses the platform key, and every request carries th
 
 "Key revoked" (PAY-28) on a Connect account: only Stripe's `account_invalid` error means the shop disconnected us, and marks the account `invalid`. A 401 or 403 without it is our platform key, so it stays a plain error: the job retries and admins get the failed-job email, and no shop's card payments are turned off.
 
-### Connecting a vendor's Stripe account
+### The fake provider acts like Connect
 
-What `PUT /v1/vendor/payments` does for Stripe:
+Locally, without Stripe, the `fake` provider takes the place of Connect. Each fake shop has a fake account id (`acct_fake_...`).
 
-Built in `payment.Service.ConnectAccount` (`internal/payment/accounts.go`, PAY-26). No Stripe call happens inside a database transaction.
+- With `stripe` in `PAYMENT_PROVIDERS`, the Connect button uses Stripe. With only `fake`, the API uses `fake.Onboarder` (`internal/payment/fake/fake.go`).
+- `POST /v1/vendor/payments/stripe/onboarding` then creates the fake account and turns the shop on **at once**. It uses the same path as Stripe's "ready" event, so the `key_connected` alert and email still go out.
+- It returns `{"url": "/vendor/payments/stripe/return", ...}`: a path on the portal itself, so `PORTAL_BASE_URL` is not needed. The portal accepts this one relative path, besides https `*.stripe.com` links.
+- The fake's Pay / Decline page (`/fake-pay/{ref}`) applies its event inside the API. It finds every row of the shop's account, then applies the event, the same way the Connect webhook does.
 
-1. The provider is in `PAYMENT_PROVIDERS` and implements `Connector`, otherwise 422 `provider`.
-2. Check the key's shape (trimmed, at least 8 characters), otherwise 422 `secret_key`.
-3. `VerifyCredentials` retrieves the account (a harmless read). A 401 becomes the 422 "The provider rejected this key"; Stripe down is a 502. Live or test comes from the key itself; in production a test key is a 422. Nothing is saved before this point.
-4. Encrypt the key and insert the account row as `connecting`, so its id exists for the webhook URL.
-5. `RegisterWebhook` at `{PUBLIC_WEBHOOK_BASE_URL}/v1/webhooks/stripe/{account_id}` for just the events in the table above. If it fails, the row is marked `invalid` (502).
-6. Stripe returns the signing secret **only in this response**, so encrypt and store it straight away.
-7. In one transaction: the previous account becomes `disabled`, this one `active`. A clash on the one-active index (two connects at once) is a 409.
-8. If step 6 or 7 fails, the webhook is deleted and the row marked `invalid` with a message the owner can read, so a half-connected account never takes payments.
-
-`DELETE` only disables the account. Its webhook keeps working so held payments finish; deleting old webhooks is a later cleanup job (`ListRetiredPaymentAccountWebhooks`).
-
-Ask vendors for a **restricted key** (`rk_...`) rather than their full secret key. It needs write access to Checkout Sessions, PaymentIntents, Refunds and Webhook Endpoints. The vendor portal screen should list exactly these, with a link to Stripe's API keys page. Check the exact permission names in Stripe's dashboard when you build it.
+`DELETE /v1/vendor/payments` only disables the account. Held payments still finish on it.
 
 ### Local testing
 
-- Connect a vendor in the portal with a Stripe **test** key (`sk_test_...` or `rk_test_...`). Its webhook can't reach localhost, so run `stripe listen --forward-to localhost:8080/v1/webhooks/stripe/<account_id>` and put the secret it prints in `STRIPE_DEV_WEBHOOK_SECRET`.
+- To use real Stripe locally, set the platform test key and `STRIPE_CONNECT_WEBHOOK_SECRET`. Run `make dev-tunnel` (ngrok), and in the Stripe dashboard point the Connect webhook at `{tunnel}/v1/webhooks/stripe/connect`. Or run `stripe listen --forward-connect-to localhost:8080/v1/webhooks/stripe/connect`. Then connect a vendor in the portal with Stripe's test sign-up.
 - Test cards: `4242 4242 4242 4242` (works), `4000 0025 0000 3155` (asks for 3-D Secure), `4000 0000 0000 9995` (declined).
 - `stripe trigger payment_intent.payment_failed` for the failure paths.
-- The `fake` provider returns a redirect to a local "Pay / Fail" page and posts its own webhooks. Use it for integration tests so they never call Stripe.
+- The `fake` provider returns a redirect to a local "Pay / Decline" page and applies its own events. Use it for integration tests so they never call Stripe.
 
 ## Adding Dojo or other providers later
 
-A new provider is one new adapter package and one factory in the registry; vendors then pick it and paste their own key. Orders, jobs, webhooks and the frontend stay unchanged. That only holds if the provider can do the five things in the interface: hosted page, hold, partial capture, void and refund.
+A new provider is one new adapter package and one factory in the registry. Orders, jobs and the frontend stay unchanged. That only holds if the provider can do the five things in the interface: hosted page, hold, partial capture, void and refund.
 
 To add one:
 
 1. Check it supports **manual capture with a partial amount**. If not, the adapter captures straight away and refunds the difference at `ready`. Hide that inside the adapter, or let the service ask through an optional `Capabilities()` method.
-2. Write `internal/payment/<name>/<name>.go` implementing `Provider`, including webhook signature checks.
-3. Map its events to our six `EventKind`s. Put our `payments.id` in its metadata or reference field so events find their row.
-4. Implement `Connector` too: verify a key, and register or delete a webhook in the vendor's account. If the provider can't register webhooks through its API, return the URL and secret steps for the vendor to paste into its dashboard.
-5. Register its factory in `main.go` and add it to `PAYMENT_PROVIDERS`. Run the same integration tests as the `fake` provider against its sandbox.
+2. Implement `payment.Provider` (`CreateSession`, `Capture`, `CheckSession`, `Void`, `Refund`) in `internal/payment/<name>/<name>.go`. It acts for one shop account, given in `Credentials.ProviderAccountID`.
+3. Map its events to our six `EventKind`s. Put our `payments.id` in its metadata or reference field so events find their row. Rows are found by (`provider`, `provider_account_id`).
+4. Implement `payment.Onboarder` (`Provider` name, `CreateAccount`, `OnboardingLink`, `ParseConnectWebhook`) for sign-up and the provider's one platform webhook. Give it its own webhook route.
+5. Register its factory in the registry (`buildPaymentRegistry` in `cmd/api/main.go`) and add it to `PAYMENT_PROVIDERS`. Run the same integration tests as the `fake` provider against its sandbox.
+
+The fake (`internal/payment/fake`) is the smallest example of both interfaces.
 
 Dojo has a payment-intent API with a hosted checkout page and its own webhooks, so it should fit this shape. Its manual capture and partial capture rules weren't checked for this guide: confirm them in Dojo's API docs before building.
 
@@ -598,7 +569,7 @@ Built against the contract above, with mock data until the endpoints are live. N
 | `/account` "My orders"             | "Payment not finished" badge                                                                                                                                                                                                              |
 | Vendor order list and detail       | Payment status badge; `capture_failed` warning "Card couldn't be charged: don't hand over"; payment lines in history                                                                                                                                     |
 | Vendor `RefundDialog`              | Amount (money input helpers), reason; owners and managers only                                                                                                                                                                            |
-| Vendor "Payments" settings page    | Owners pick a provider and paste a key, with the permission list and a link to the provider's keys page. Shows business name, test or live, last 4 and status, plus reconnect and disconnect. Admin vendor detail gets a read-only status |
+| Vendor "Payments" settings page    | Owners connect with Stripe (the Connect button). Shows business name, test or live, and status, plus reconnect and disconnect. Admin vendor detail gets a read-only status |
 | `lib/order-status.ts`              | Label and colour for `awaiting_payment`                                                                                                                                                                                                   |
 
 The cart is cleared today when the order is placed. For card orders it'll be cleared when the order page first sees `pending`, so a customer who backs out of the payment page still has their cart.
@@ -611,7 +582,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 
 - [x] B1 Migration `0012_payments.sql`: `payment_deadline`, `awaiting_payment` status, `vendor_payment_accounts`, `payments`, `payment_events`, `payment_jobs`, `'payment'` history kind
 - [x] B2 sqlc queries: insert/get/lock payment, record event, enqueue/claim/finish job, get active/by-id vendor payment account; `make sqlc`
-- [x] B3 `internal/payment`: `Provider`, `Connector`, types, factory registry, the `fake` provider
+- [x] B3 `internal/payment`: `Provider`, types, factory registry, the `fake` provider
 - [x] B4 Keep `awaiting_payment` out of the vendor list, vendor SSE, expiry of `pending` orders, and status emails
 - [x] B5 Unit tests for the state rules (which event moves which status)
 
@@ -619,7 +590,7 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 
 - [x] B6 `PlaceOrder`: refuse when the branch has no active payment account; insert as `awaiting_payment` with `payment_deadline` (add both to `InsertOrder`), no accept countdown
 - [x] B7 `POST /orders/{id}/payment-session` → `payment.Service.StartCheckout`
-- [x] B8 `POST /v1/webhooks/{provider}/{account_id}`: raw body, dedupe, lock, apply; `authorised` → order `pending` with a fresh `accept_deadline`. Plus the fake provider's Pay / Decline page at `/fake-pay/{ref}`
+- [x] B8 `POST /v1/webhooks/stripe/connect`: raw body, dedupe, lock, apply; `authorised` → order `pending` with a fresh `accept_deadline`. Plus the fake provider's Pay / Decline page at `/fake-pay/{ref}`
 - [x] B9 Job: cancel unpaid orders after `payment_deadline` (reason `payment_not_completed`)
 - [x] B10 `payment` block on store order responses and vendor order detail (vendor list badges come with F4); `payments.enabled` on `/store/branch`
 - [x] F1 Types and API client additions
@@ -641,18 +612,18 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 
 ### Phase 4: Stripe
 
-- [x] B16 `internal/payment/stripe` adapter with a client per vendor key (table in "Stripe implementation")
-- [x] B17 Stripe `Connector`: verify key, register and delete webhook
-- [x] B18 `GET/PUT/DELETE /v1/vendor/payments`, `ManagePayments` permission for owners, key encryption with `crypto.SecretBox`
+- [x] B16 `internal/payment/stripe` adapter with a client per call (table in "Stripe implementation")
+- [x] B17 Stripe Connect sign-up: `payment.Onboarder`, one Connect webhook (MV-97, MV-99)
+- [x] B18 `GET/DELETE /v1/vendor/payments` and `POST /v1/vendor/payments/stripe/onboarding`, `ManagePayments` permission for owners
 - [x] B19 Mark an account `invalid` on auth errors (401/403 from any call); hide card at checkout while it is (PAY-28)
 - [x] B20 Reconcile job for sessions stuck in `created` for 10+ minutes (MV-1: `CheckSession` on `Provider`, `RunReconcile` beside `RunJobs`, applied through `applyEvent`)
 - [x] B21 Admin read-only `GET /v1/admin/vendors/{id}/payments` and the "needs attention" item (PAY-29)
 - [x] F6 Vendor Payments settings page (F9); admin read-only status in PAY-29 (B21)
-- [ ] B22 End-to-end with a test key, `stripe listen` and the test cards: connect, pay, fail, 3-D Secure, abandon, reject, substitute then capture, refund, change keys while a payment is held
+- [ ] B22 End-to-end with a test key, `stripe listen` and the test cards: connect, pay, fail, 3-D Secure, abandon, reject, substitute then capture, refund, reconnect while a payment is held
 
 ### Phase 5: going live
 
-- [ ] B23 Expose only `/v1/webhooks/*` publicly (or the Next relay) and set `PUBLIC_WEBHOOK_BASE_URL`
+- [ ] B23 Expose only `/v1/webhooks/*` publicly (or the Next relay)
 - [ ] B24 Update terms (`TERMS_VERSION`): the shop, not the platform, takes the payment; card holds, captures and refunds
 - [ ] F7 Docs: contract in `api.md`, README roadmap
 - [x] B25 Alerts for failed `payment_jobs`, `capture_failed` and `invalid` accounts (MV-5): the change and a `payment_alerts` row are saved in one transaction, then the notification worker emails every platform admin and the vendor's owners at once, with retries
@@ -660,20 +631,19 @@ Work top to bottom. Each phase ends with something you can test, and the `fake` 
 
 ### Later
 
-- [ ] Dojo adapter and `Connector` (see "Adding Dojo")
-- [ ] "Connect with Stripe" sign-in instead of pasting a key, if pasting keys proves hard for vendors
+- [ ] Dojo adapter and `Onboarder` (see "Adding Dojo or other providers later")
 - [x] Apple Pay / Google Pay: Stripe treats them as cards, so they pass the card-only filter and show once the vendor turns them on in their Stripe dashboard (MV-14)
 
 ## Open questions
 
 These change the build, so they're worth settling before phase 1.
 
-- [x] **Whose account takes the money?** Decided: each vendor brings their own Stripe or Dojo key, so every shop is the merchant of record and pays its own card fees. Platform fees from README "Later" will need separate billing, since there's no Connect fee to take a cut from.
+- [x] **Whose account takes the money?** Decided: always the shop's own account, linked with Stripe Connect (Standard, direct charges). Every shop is the merchant of record and pays its own card fees. Platform fees from README "Later" will need separate billing, or a Connect fee added later.
 - [ ] **Per vendor or per branch?** One account per vendor is assumed, matching customer accounts. Branches that are separate companies would need an account each.
-- [ ] **Who can connect keys:** owner only (assumed), or managers too.
+- [ ] **Who can connect the account:** owner only (assumed), or managers too.
 - [ ] **Test keys in production:** refuse them, or allow them for demo vendors only.
 - [x] **Keep "pay in store"?** Decided 2026-10-21: no. Online orders are paid online, by card only. There's no `payment_method` column; orders placed before payments have no `payments` row.
-- [x] **Vendors without their own Stripe/Dojo (later):** the platform will offer its own account for a higher monthly subscription. Fits as another kind of `vendor_payment_accounts` row (e.g. `managed_by = 'platform'` plus the provider's connected-account id, with `secret_key_enc` nullable for those rows), added in a later migration. Payments point at the account row, so orders, jobs and webhooks don't change.
+- [x] **Vendors without their own Stripe/Dojo (later):** the platform will offer its own account for a higher monthly subscription. Fits as another kind of `vendor_payment_accounts` row (e.g. `managed_by = 'platform'` plus the provider's connected-account id), added in a later migration. Payments point at the account row, so orders, jobs and webhooks don't change.
 - [x] **Deliveries far ahead:** decided 2026-11-11: delivery can only be booked up to 5 days ahead (PAY-22), so no early capture.
 - [ ] **Payment window:** 30 minutes to finish paying before the order is dropped. Shorter is fine for same-day collection.
 - [ ] **Who can refund:** owner and manager only (assumed), or staff too.

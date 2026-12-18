@@ -53,10 +53,8 @@ type Config struct {
 	VAPIDPrivateKey string
 	VAPIDSubject    string
 
-	// Connecting shops' payment accounts: APP_ENV=production refuses test keys;
-	// each shop's webhook URL is built from PUBLIC_WEBHOOK_BASE_URL.
-	AppEnv               string
-	PublicWebhookBaseURL string
+	// APP_ENV=production refuses Stripe test keys.
+	AppEnv string
 
 	// The platform's Stripe Connect settings. Never logged or sent to the browser.
 	StripeSecretKey            string // STRIPE_SECRET_KEY: the platform's own Stripe key (Stripe Connect)
@@ -105,8 +103,7 @@ func Load() (Config, error) {
 		VAPIDPrivateKey: os.Getenv("VAPID_PRIVATE_KEY"),
 		VAPIDSubject:    getEnvDefault("VAPID_SUBJECT", "mailto:orders@groceryshop.example"),
 
-		AppEnv:               os.Getenv("APP_ENV"),
-		PublicWebhookBaseURL: os.Getenv("PUBLIC_WEBHOOK_BASE_URL"),
+		AppEnv: os.Getenv("APP_ENV"),
 
 		StripeSecretKey:            strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY")),
 		StripeConnectWebhookSecret: strings.TrimSpace(os.Getenv("STRIPE_CONNECT_WEBHOOK_SECRET")),
@@ -180,12 +177,6 @@ func Load() (Config, error) {
 	}
 	if len(cfg.PaymentProviders) == 0 {
 		return cfg, fmt.Errorf("PAYMENT_PROVIDERS is required, e.g. PAYMENT_PROVIDERS=fake locally")
-	}
-	// Real providers send webhooks to this address; the fake one doesn't.
-	for _, p := range cfg.PaymentProviders {
-		if p != "fake" && cfg.PublicWebhookBaseURL == "" {
-			return cfg, fmt.Errorf("PUBLIC_WEBHOOK_BASE_URL is required when PAYMENT_PROVIDERS includes %s", p)
-		}
 	}
 	if slices.Contains(cfg.PaymentProviders, "stripe") {
 		if cfg.StripeSecretKey == "" {

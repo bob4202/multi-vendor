@@ -102,7 +102,7 @@ func (s *Service) newSession(ctx context.Context, order db.Order, cp CheckoutPar
 	}
 
 	provider, err := s.build(account.Provider, account.ID, account.Live,
-		account.SecretKeyEnc, account.WebhookSecretEnc, account.ProviderAccountID)
+		account.ProviderAccountID)
 	if err != nil {
 		return CheckoutReturn{}, err
 	}

@@ -25,7 +25,7 @@ set -a
 . backend/.env
 set +a
 export DATABASE_URL="postgres://postgres:postgres@localhost:5432/$db?sslmode=disable"
-export HTTP_ADDR=:8080 PAYMENT_PROVIDERS=fake PUBLIC_WEBHOOK_BASE_URL= APP_ENV=development
+export HTTP_ADDR=:8080 PAYMENT_PROVIDERS=fake APP_ENV=development
 
 logs=$(mktemp -d)
 pids=()

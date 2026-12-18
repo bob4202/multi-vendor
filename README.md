@@ -26,7 +26,7 @@ make help         # all targets: env, migrate, seed, admin, sqlc, typecheck, ...
 
 **Browser tests** (Playwright, `frontend/e2e/`): `make e2e` creates a fresh `ecommerce_e2e` database, seeds it, and starts the API with the fake payment provider plus a production build of the frontend on port 3100, then runs the tests. Your dev database isn't touched. It needs port 8080 free, because the fake payment page is served from there. First time only: `cd frontend && npx playwright install chromium`. Not in CI yet.
 
-**Testing real Stripe payments locally:** set `NGROK_DOMAIN` in `backend/.env` to your free static ngrok domain and add `stripe` to `PAYMENT_PROVIDERS`, then run `make dev-tunnel`. It fills in `PUBLIC_WEBHOOK_BASE_URL` for you. Requests show up at http://127.0.0.1:4040.
+**Testing real Stripe payments locally:** set `NGROK_DOMAIN` in `backend/.env` to your free static ngrok domain and add `stripe` to `PAYMENT_PROVIDERS`, then run `make dev-tunnel`. It runs the tunnel so Stripe's Connect webhook can reach you. In the Stripe dashboard, point the Connect webhook at `{your ngrok domain}/v1/webhooks/stripe/connect`. Requests show up at http://127.0.0.1:4040.
 
 `make reset` deletes everything in the local database and seeds it again. It asks you to type the database name (`FORCE=1 make reset` skips that) and refuses any database that isn't on localhost. Branch IDs and keys change on a reset, so it updates `frontend/.env` too; restart `make dev` afterwards.
 
@@ -80,7 +80,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 - Each branch's products sync on a schedule from its inventory system (through an `inventory.Provider`) into `products` (shared catalogue) and `branch_products` (per-branch price and availability). Nothing is ever written back.
 - Each storefront deployment is one branch, set by `BRANCH_ID` and `STOREFRONT_KEY`. Only the Next server calls the API, so keys and session tokens never reach the browser.
 - Orders wait for the shop to accept them (`ORDER_ACCEPT_TIMEOUT_MINUTES`, default 5), then move through picking and ready to completed. Background jobs handle timeouts, unpaid orders, substitutions and no-shows.
-- Emails and push notifications go out from a `notification_outbox` table; payment capture, void and refund calls go through a `payment_jobs` queue. Payment problems (a charge, refund or void that gave up, a refused payment key) and every payment key connected, changed or removed email platform admins and the shop's owners from a `payment_alerts` table.
+- Emails and push notifications go out from a `notification_outbox` table; payment capture, void and refund calls go through a `payment_jobs` queue. Payment problems (a charge, refund or void that gave up, a Stripe account that disconnected us) and every payment account connected, changed or removed email platform admins and the shop's owners from a `payment_alerts` table.
 
 ## Docs
 
@@ -91,7 +91,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 
 ## Roadmap
 
-- **Card payments:** Stripe next (see the payments guide). Done: delivery bookable up to 5 days ahead, retry or cancel a failed charge from the portal, shop owners connect their own Stripe key from the vendor portal (Payments page; managers can look), payment problems emailed to admins and owners
+- **Card payments:** Stripe next (see the payments guide). Done: delivery bookable up to 5 days ahead, retry or cancel a failed charge from the portal, shop owners connect their own Stripe account with Stripe Connect from the vendor portal (Payments page; managers can look), payment problems emailed to admins and owners
 - **Weighed items:** products sold per kg and ordered by weight, weighed at the counter, scale receipt photos and a giveaway report for management (see the weighed items guide)
 - Vendors marking products as featured
 - User management: adding, removing and disabling staff, changing roles; password reset by email

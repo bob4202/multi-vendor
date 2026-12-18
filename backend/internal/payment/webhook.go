@@ -16,47 +16,11 @@ import (
 )
 
 var (
-	// The URL's account doesn't exist, belongs to another provider, or has
-	// no webhook: answer 404 so nobody can probe for accounts.
+	// This server has no Connect webhook (no Stripe): answer 404.
 	ErrAccountNotFound = errors.New("payment account not found")
 	// The provider adapter rejected the signature or the body: answer 400.
 	ErrBadWebhook = errors.New("webhook rejected")
 )
-
-// HandleWebhook checks one webhook from a vendor's provider account and
-// applies it. Duplicates, events we don't use and events for payments we
-// don't know return nil, so the provider stops retrying them. Any other
-// error means our database failed: answer 500 and let the provider retry.
-func (s *Service) HandleWebhook(ctx context.Context, providerName string, accountID uuid.UUID, r *http.Request, body []byte) error {
-	account, err := s.queries.GetVendorPaymentAccountCredentials(ctx, accountID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrAccountNotFound
-	}
-	if err != nil {
-		return err
-	}
-	// Any status: a disabled account still settles the payments it took.
-	if account.Provider != providerName || !s.providers.Has(account.Provider) || account.WebhookSecretEnc == nil {
-		return ErrAccountNotFound
-	}
-
-	// Connect rows have no webhook secret, so never reach here: their
-	// events come through HandleConnectWebhook.
-	provider, err := s.build(account.Provider, account.ID, account.Live,
-		account.SecretKeyEnc, account.WebhookSecretEnc, nil)
-	if err != nil {
-		return err
-	}
-
-	ev, ok, err := provider.ParseWebhook(r, body)
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrBadWebhook, err)
-	}
-	if !ok {
-		return nil // an event we don't use
-	}
-	return s.applyEvent(ctx, []uuid.UUID{account.ID}, account.Provider, ev)
-}
 
 // HandleConnectWebhook applies one event from the platform's Stripe Connect
 // webhook. The signature is checked before anything is read, so nobody can
@@ -74,11 +38,19 @@ func (s *Service) HandleConnectWebhook(ctx context.Context, r *http.Request, bod
 	if !ok {
 		return nil
 	}
+	return s.applyConnectEvent(ctx, s.onboarder.Provider(), ce)
+}
+
+// applyConnectEvent applies one event about one shop account: from the
+// Connect webhook, or from the fake provider's Pay page.
+func (s *Service) applyConnectEvent(ctx context.Context, provider string, ce ConnectEvent) error {
 	if ce.Change != "" {
-		return s.applyAccountChange(ctx, ce)
+		return s.applyAccountChange(ctx, provider, ce)
 	}
-	// Every row of this Stripe account: the payment may predate a reconnect.
-	rows, err := s.queries.ListConnectAccountRowIDs(ctx, ce.Account)
+	// Every row of this shop account: the payment may predate a reconnect.
+	rows, err := s.queries.ListConnectAccountRowIDs(ctx, db.ListConnectAccountRowIDsParams{
+		Provider: provider, ProviderAccountID: ce.Account,
+	})
 	if err != nil {
 		return err
 	}
@@ -86,14 +58,16 @@ func (s *Service) HandleConnectWebhook(ctx context.Context, r *http.Request, bod
 		s.logger.Warn("connect webhook for unknown account", "event_id", ce.ID)
 		return nil
 	}
-	return s.applyEvent(ctx, rows, stripeProvider, ce.Payment)
+	return s.applyEvent(ctx, rows, provider, ce.Payment)
 }
 
-// applyAccountChange turns card payments on when Stripe says the shop is
-// ready, and off when the shop disconnected us. Both only act on a change,
-// so a resent event does nothing (and sends no second email).
-func (s *Service) applyAccountChange(ctx context.Context, ce ConnectEvent) error {
-	row, err := s.queries.GetLatestConnectRow(ctx, ce.Account)
+// applyAccountChange turns card payments on when the provider says the
+// shop is ready, and off when the shop disconnected us. Both only act on a
+// change, so a resent event does nothing (and sends no second email).
+func (s *Service) applyAccountChange(ctx context.Context, provider string, ce ConnectEvent) error {
+	row, err := s.queries.GetLatestConnectRow(ctx, db.GetLatestConnectRowParams{
+		Provider: provider, ProviderAccountID: ce.Account,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.logger.Warn("connect webhook for unknown account", "event_id", ce.ID, "change", ce.Change)
 		return nil
@@ -127,8 +101,8 @@ func (s *Service) applyAccountChange(ctx context.Context, ce ConnectEvent) error
 // payment locked. If anything fails, both roll back, so the provider's
 // retry is processed instead of skipped as a duplicate.
 //
-// accountIDs are the account rows that may have sent it: one for a shop's
-// own webhook, every row of the Stripe account for Connect.
+// accountIDs are the account rows that may have sent it: every row of the
+// shop's account (one for reconcile, which knows the payment's row).
 func (s *Service) applyEvent(ctx context.Context, accountIDs []uuid.UUID, providerName string, ev Event) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {

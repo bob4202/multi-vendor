@@ -6,30 +6,22 @@ import (
 	"ecommerce/backend/internal/payment"
 )
 
-// MV-96: a Connect account uses the platform's key and keeps the shop's
-// acct_… id; a pasted-key account still uses its own key.
+// A shop's provider uses the platform's key and acts for the shop's acct_.
 func TestNewFactory(t *testing.T) {
-	build := NewFactory("sk_live_platform", "whsec_platform")
+	build := NewFactory("sk_live_platform")
 
 	p, err := build(payment.Credentials{ProviderAccountID: "acct_shop"})
 	if err != nil {
 		t.Fatalf("connect account: %v", err)
 	}
-	s := p.(*Stripe)
-	if s.account != "acct_shop" || !s.live || s.webhookSecret != "whsec_platform" {
-		t.Errorf("connect provider = account %q live %v secret %q", s.account, s.live, s.webhookSecret)
+	if s := p.(*Stripe); s.account != "acct_shop" || !s.live {
+		t.Errorf("provider = account %q live %v", s.account, s.live)
 	}
 
-	p, err = build(payment.Credentials{SecretKey: "sk_test_shop", WebhookSecret: "whsec_shop"})
-	if err != nil {
-		t.Fatalf("pasted key: %v", err)
+	if _, err := build(payment.Credentials{}); err == nil {
+		t.Error("a provider with no shop account was built: it would charge the platform")
 	}
-	s = p.(*Stripe)
-	if s.account != "" || s.live || s.webhookSecret != "whsec_shop" {
-		t.Errorf("pasted-key provider = account %q live %v secret %q", s.account, s.live, s.webhookSecret)
-	}
-
-	if _, err := NewFactory("", "")(payment.Credentials{ProviderAccountID: "acct_shop"}); err == nil {
-		t.Error("a Connect account without a platform key was built")
+	if _, err := NewFactory("")(payment.Credentials{ProviderAccountID: "acct_shop"}); err == nil {
+		t.Error("a provider without a platform key was built")
 	}
 }

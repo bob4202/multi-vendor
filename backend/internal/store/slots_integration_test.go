@@ -59,8 +59,8 @@ func newSlotBranch(t *testing.T) (*Service, uuid.UUID, uuid.UUID) {
 		VALUES ($1, '020 7946 0000', true, false, 0, 1)`, branchID)
 	mustExec(`INSERT INTO branch_opening_hours (branch_id, day_of_week, open_time, close_time)
 		SELECT $1, d, '09:00', '17:00' FROM generate_series(1, 7) d`, branchID)
-	mustExec(`INSERT INTO vendor_payment_accounts (vendor_id, provider, live, secret_key_enc, secret_key_last4, webhook_secret_enc, status)
-		VALUES ($1, 'fake', false, '\x00', '0000', '\x00', 'active')`, vendor.ID)
+	mustExec(`INSERT INTO vendor_payment_accounts (vendor_id, provider, live, provider_account_id, status)
+		VALUES ($1, 'fake', false, 'acct_fake_' || gen_random_uuid(), 'active')`, vendor.ID)
 	if err := pool.QueryRow(ctx, `INSERT INTO products (plu, name) VALUES ($1, 'Bread') RETURNING id`,
 		"SLOT"+suffix).Scan(&productID); err != nil {
 		t.Fatalf("create product: %v", err)

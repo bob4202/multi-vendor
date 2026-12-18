@@ -24,7 +24,6 @@ func TestLoadStripe(t *testing.T) {
 			t.Setenv("APP_ENCRYPTION_KEY", "enc")
 			t.Setenv("APP_ENV", tt.env)
 			t.Setenv("PAYMENT_PROVIDERS", tt.providers)
-			t.Setenv("PUBLIC_WEBHOOK_BASE_URL", "https://example.test")
 			t.Setenv("STRIPE_SECRET_KEY", tt.key)
 			t.Setenv("STRIPE_CONNECT_WEBHOOK_SECRET", tt.secret)
 			t.Setenv("PORTAL_BASE_URL", "https://portal.example.test")

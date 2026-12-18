@@ -80,18 +80,14 @@ export default async function PaymentsPage({
 // What the owner can do in each state. Disconnect only turns off an account
 // that's on or broken; a sign-up still in progress has nothing to turn off.
 function OwnerActions({ account }: { account: PaymentAccount }) {
-  if (account.kind === "connect" && account.status === "connecting") {
+  if (account.status === "connecting") {
     return <ConnectStripeButton label="Continue setup" />
   }
   return (
     <>
       <DisconnectPaymentButton />
-      {account.status === "invalid" ? (
+      {account.status === "invalid" && (
         <ConnectStripeButton label="Reconnect Stripe" />
-      ) : (
-        account.kind === "key" && (
-          <ConnectStripeButton label="Switch to Stripe Connect" variant="outline" />
-        )
       )}
     </>
   )

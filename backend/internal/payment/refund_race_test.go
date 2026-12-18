@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -26,8 +25,6 @@ import (
 	"ecommerce/backend/internal/payment"
 	"ecommerce/backend/internal/payment/fake"
 )
-
-const webhookSecret = "whsec_test"
 
 // hookedProvider is the fake provider, plus a hook that runs after a
 // successful Refund: the moment Stripe has refunded but our row isn't
@@ -53,6 +50,7 @@ type refundEnv struct {
 	q         *db.Queries
 	svc       *payment.Service
 	accountID uuid.UUID
+	shop      string // the fake shop account (acct_fake_…)
 	paymentID uuid.UUID
 	events    int
 	creds     payment.Credentials // what the provider was last built with
@@ -78,7 +76,6 @@ func newRefundEnv(t *testing.T, captured int64) *refundEnv {
 	fake.Reset()
 
 	e := &refundEnv{t: t, ctx: ctx, pool: pool, q: db.New(pool)}
-	box := testSecretBox(t)
 	registry := payment.Registry{
 		"fake": func(c payment.Credentials) (payment.Provider, error) {
 			e.creds = c
@@ -95,7 +92,7 @@ func newRefundEnv(t *testing.T, captured int64) *refundEnv {
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	e.svc = payment.NewService(pool, registry, box, 0, logger)
+	e.svc = payment.NewService(pool, registry, 0, logger)
 
 	suffix := strings.ToLower(uuid.NewString()[:8])
 	vendor, err := e.q.CreateVendor(ctx, db.CreateVendorParams{Slug: "test-refund-" + suffix, Name: "Refund Test"})
@@ -121,19 +118,11 @@ func newRefundEnv(t *testing.T, captured int64) *refundEnv {
 		t.Fatalf("create order: %v", err)
 	}
 
-	keyEnc, err := box.Encrypt("fake_sk_test_12345678")
-	if err != nil {
-		t.Fatal(err)
-	}
-	whEnc, err := box.Encrypt(webhookSecret)
-	if err != nil {
-		t.Fatal(err)
-	}
+	e.shop = "acct_fake_" + suffix
 	err = pool.QueryRow(ctx, `
-		INSERT INTO vendor_payment_accounts (vendor_id, provider, live, secret_key_enc,
-			secret_key_last4, webhook_id, webhook_secret_enc, status)
-		VALUES ($1, 'fake', false, $2, '5678', 'fake_webhook', $3, 'active')
-		RETURNING id`, vendor.ID, keyEnc, whEnc).Scan(&e.accountID)
+		INSERT INTO vendor_payment_accounts (vendor_id, provider, live, provider_account_id, status)
+		VALUES ($1, 'fake', false, $2, 'active')
+		RETURNING id`, vendor.ID, e.shop).Scan(&e.accountID)
 	if err != nil {
 		t.Fatalf("create account: %v", err)
 	}
@@ -199,9 +188,18 @@ func (e *refundEnv) refundWebhook(refundRef string, refundAmount, total int64) {
 	e.events++
 	body := fmt.Sprintf(`{"id":"evt_%s_%d","kind":"refunded","payment_id":%q,"amount":%d,"refund_ref":%q,"refund_amount":%d}`,
 		e.paymentID, e.events, e.paymentID, total, refundRef, refundAmount)
-	req := httptest.NewRequest("POST", "/v1/webhooks/fake/"+e.accountID.String(), strings.NewReader(body))
-	req.Header.Set("X-Fake-Secret", webhookSecret)
-	if err := e.svc.HandleWebhook(e.ctx, "fake", e.accountID, req, []byte(body)); err != nil {
+	e.deliver(body)
+}
+
+// deliver sends one fake event for the shop's account, the way the
+// Connect webhook applies one.
+func (e *refundEnv) deliver(body string) {
+	e.t.Helper()
+	ev, ok, err := fake.ParseEvent([]byte(body))
+	if err != nil || !ok {
+		e.t.Fatalf("fake event: ok=%v err=%v", ok, err)
+	}
+	if err := e.svc.ApplyConnectEvent(e.ctx, "fake", payment.ConnectEvent{ID: ev.ID, Account: e.shop, Payment: ev}); err != nil {
 		e.t.Fatalf("webhook: %v", err)
 	}
 }
@@ -371,11 +369,7 @@ func TestRefundFromDashboardFoundByPaymentRef(t *testing.T) {
 	e.events++
 	body := fmt.Sprintf(`{"id":"evt_%s_%d","kind":"refunded","payment_ref":%q,"refund_ref":"re_dash_%s","refund_amount":300}`,
 		e.paymentID, e.events, paymentRef, e.paymentID)
-	req := httptest.NewRequest("POST", "/v1/webhooks/fake/"+e.accountID.String(), strings.NewReader(body))
-	req.Header.Set("X-Fake-Secret", webhookSecret)
-	if err := e.svc.HandleWebhook(e.ctx, "fake", e.accountID, req, []byte(body)); err != nil {
-		t.Fatalf("webhook: %v", err)
-	}
+	e.deliver(body)
 
 	e.want(300, "partially_refunded")
 }

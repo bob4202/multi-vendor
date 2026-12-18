@@ -12,9 +12,9 @@ import (
 	"ecommerce/backend/internal/payment"
 )
 
-// webhookEvents are the events ParseWebhook turns into ours, and the ones
-// RegisterWebhook subscribes to. Adding one? Add its case to the switch
-// below too (TestWebhookEventsAreHandled checks).
+// webhookEvents are the payment events paymentEvent turns into ours. The
+// Connect webhook subscribes to them (connectWebhookEvents). Adding one?
+// Add its case to the switch below too (TestWebhookEventsAreHandled checks).
 var webhookEvents = []stripeapi.EventType{
 	stripeapi.EventTypePaymentIntentAmountCapturableUpdated,
 	stripeapi.EventTypePaymentIntentPaymentFailed,
@@ -22,20 +22,6 @@ var webhookEvents = []stripeapi.EventType{
 	stripeapi.EventTypePaymentIntentCanceled,
 	stripeapi.EventTypeCheckoutSessionExpired,
 	stripeapi.EventTypeRefundCreated,
-}
-
-// ParseWebhook checks one webhook from this account's Stripe and turns it
-// into our Event (payments-guide.md, "Webhook events to map").
-//
-//   - err: the signature or body is bad (HandleWebhook answers 400)
-//   - ok = false: an event we don't use, or a payment that isn't ours
-//     (HandleWebhook answers 200, so Stripe stops sending it)
-func (s *Stripe) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, error) {
-	e, err := verifyWebhook(r, body, s.webhookSecret)
-	if err != nil {
-		return payment.Event{}, false, err
-	}
-	return paymentEvent(e, body)
 }
 
 // verifyWebhook checks the signature on the raw body before anything is
@@ -53,7 +39,12 @@ func verifyWebhook(r *http.Request, body []byte, secret string) (stripeapi.Event
 	return e, nil
 }
 
-// paymentEvent turns one checked Stripe event into ours.
+// paymentEvent turns one checked Stripe event into ours
+// (payments-guide.md, "Webhook events to map").
+//
+//   - err: the body is bad (the webhook answers 400)
+//   - ok = false: an event we don't use, or a payment that isn't ours
+//     (the webhook answers 200, so Stripe stops sending it)
 func paymentEvent(e stripeapi.Event, body []byte) (payment.Event, bool, error) {
 	ev := payment.Event{ID: e.ID, Raw: body}
 	var metadata map[string]string

@@ -45,7 +45,7 @@ func TestScheduledOrderAcceptDeadlineIsSlotStart(t *testing.T) {
 	scheduled, scheduledPay := e.awaitingOrder("sched", &slotStart)
 	now, nowPay := e.awaitingOrder("now", nil)
 	for _, pid := range []uuid.UUID{scheduledPay, nowPay} {
-		e.sendTo(e.accountID, fmt.Sprintf(`{"id":"evt_auth_%s","kind":"authorised","payment_id":%q,"amount":1000}`, pid, pid))
+		e.deliver(fmt.Sprintf(`{"id":"evt_auth_%s","kind":"authorised","payment_id":%q,"amount":1000}`, pid, pid))
 	}
 
 	var deadline time.Time

@@ -1,12 +1,9 @@
 package payment
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,13 +12,10 @@ import (
 )
 
 // The fake provider's hosted page (/fake-pay/{ref}), for local development.
-// It plays the provider's side: Pay or Decline sends a signed webhook
-// through HandleWebhook, the same path Stripe's webhooks take.
+// It plays the provider's side: Pay or Decline sends the event for the
+// shop's account down the same path as Stripe's Connect webhook.
 
-const (
-	fakeProvider   = "fake"
-	stripeProvider = "stripe" // the only Connect provider
-)
+const fakeProvider = "fake"
 
 var ErrFakePaymentNotFound = errors.New("fake payment not found")
 
@@ -59,41 +53,33 @@ func (s *Service) FakeCheckoutInfo(ctx context.Context, providerRef string) (Fak
 	return FakeCheckout{Reference: order.Reference, Amount: p.AmountAuthorised, Status: p.Status}, nil
 }
 
-// SimulateFakeEvent sends the webhook the fake provider would send for this
-// payment: EventAuthorised for Pay, EventFailed for Decline. The body is
-// the fake's wire format (see fake.ParseWebhook).
+// SimulateFakeEvent sends the event the fake provider would send for this
+// payment: EventAuthorised for Pay, EventFailed for Decline.
 func (s *Service) SimulateFakeEvent(ctx context.Context, providerRef string, kind EventKind) error {
 	p, err := s.fakePayment(ctx, providerRef)
 	if err != nil {
 		return err
 	}
-	account, err := s.queries.GetVendorPaymentAccountCredentials(ctx, p.PaymentAccountID)
+	shop, err := s.queries.GetProviderAccountID(ctx, p.PaymentAccountID)
 	if err != nil {
 		return err
-	}
-	webhookSecret, err := s.secret.Decrypt(account.WebhookSecretEnc)
-	if err != nil {
-		return fmt.Errorf("decrypt webhook secret for account %s: %w", account.ID, err)
 	}
 
-	msg := map[string]any{
-		"id":           "evt_" + uuid.NewString(),
-		"kind":         kind,
-		"payment_id":   p.ID,
-		"provider_ref": providerRef,
-		"amount":       p.AmountAuthorised,
+	body, err := json.Marshal(map[string]any{"kind": kind, "payment_id": p.ID, "provider_ref": providerRef})
+	if err != nil {
+		return err
+	}
+	ev := Event{
+		ID:          "evt_" + uuid.NewString(),
+		Kind:        kind,
+		PaymentID:   p.ID,
+		ProviderRef: providerRef,
+		PaymentRef:  providerRef, // the fake captures by the same ref
+		Amount:      p.AmountAuthorised,
+		Raw:         body,
 	}
 	if kind == EventFailed {
-		msg["failure_code"] = "generic_decline" // what Stripe's decline test card sends
+		ev.FailureCode = "generic_decline" // what Stripe's decline test card sends
 	}
-	body, err := json.Marshal(msg)
-	if err != nil {
-		return err
-	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/fake-webhook", bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	r.Header.Set("X-Fake-Secret", webhookSecret)
-	return s.HandleWebhook(ctx, fakeProvider, account.ID, r, body)
+	return s.applyConnectEvent(ctx, fakeProvider, ConnectEvent{ID: ev.ID, Account: shop, Payment: ev})
 }

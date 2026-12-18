@@ -32,9 +32,15 @@ func stripeError(op string, err error) error {
 	if !errors.As(err, &se) {
 		return fmt.Errorf("stripe: %s: %w", op, err)
 	}
-	// 401 and 403 are not retried, they mean the key is revoked or lacks permission.
+	// Only account_invalid means the shop disconnected us (PAY-28 "revoked"):
+	// its card payments turn off. A 401 or 403 is about our platform key,
+	// not the shop, so it must not turn every shop off: it stays a plain
+	// error, retried and alerted as a failed job.
+	if se.Code == stripeapi.ErrorCodeAccountInvalid {
+		return fmt.Errorf("stripe: %s: %s: %w", op, se.Code, payment.ErrInvalidCredentials)
+	}
 	if se.HTTPStatusCode == http.StatusUnauthorized || se.HTTPStatusCode == http.StatusForbidden {
-		return fmt.Errorf("stripe: %s: %w", op, payment.ErrInvalidCredentials)
+		return fmt.Errorf("stripe: %s: platform key refused (%d): %s", op, se.HTTPStatusCode, se.Msg)
 	}
 	if mapped := mapStripeError(op, se); mapped != nil {
 		return fmt.Errorf("stripe: %s: %s: %w", op, se.Code, mapped)

@@ -265,7 +265,7 @@ Order summary and detail gain `awaiting_customer`, `collect_by`; detail also `al
 
 ## Card payments
 
-Card is the only way to pay: Checkout offers card only, whatever the shop turns on in Stripe, with Apple Pay and Google Pay counted as cards. Each vendor brings their own Stripe (later Dojo) keys; the total is held at checkout, captured at `ready` and released if the order is cancelled before then. A `ready` order can't be cancelled, so the money is kept; the store can choose to refund part of it. Full plan, data model and checklist: [`backend/docs/payments-guide.md`](payments-guide.md). Built so far: taking a hold, releasing it when an order is rejected, cancelled or not accepted in time, and capturing the total (after substitutions) at `ready`. Store-issued refunds can be requested through the vendor API; the Refund button and Stripe are next.
+Card is the only way to pay: Checkout offers card only, whatever the shop turns on in Stripe, with Apple Pay and Google Pay counted as cards. Each shop takes payments on its own Stripe account, linked through Stripe Connect (later Dojo); the total is held at checkout, captured at `ready` and released if the order is cancelled before then. A `ready` order can't be cancelled, so the money is kept; the store can choose to refund part of it. Full plan, data model and checklist: [`backend/docs/payments-guide.md`](payments-guide.md). Built so far: taking a hold, releasing it when an order is rejected, cancelled or not accepted in time, and capturing the total (after substitutions) at `ready`. Store-issued refunds can be requested through the vendor API; the Refund button and Stripe are next.
 
 **Storefront API** (storefront key)
 
@@ -288,8 +288,6 @@ The storefront sends the customer back to `/orders/{id}?payment=return` (paid) o
 **Webhooks** (no storefront key; signed by the provider)
 
 ```
-POST /v1/webhooks/{provider}/{account_id}   → 200 once stored (also duplicates and events we don't use)
-                                            404 unknown account / provider mismatch · 400 bad signature · 500 our DB failed (provider retries)
 POST /v1/webhooks/stripe/connect            Stripe Connect: every shop's events, signed with STRIPE_CONNECT_WEBHOOK_SECRET
                                             → 200 once applied (also duplicates, events we don't use and unknown accounts)
                                             400 bad signature · 404 Stripe Connect is off on this server · 500 our DB failed (Stripe retries)
@@ -325,18 +323,17 @@ POST /v1/vendor/branches/{id}/orders/{orderId}/payment/retry    (update_order_st
 
 ```
 GET    /v1/vendor/payments     (view_payments: owner, manager)
-  → 200 { "provider": "stripe", "kind": "connect" | "key", "live": true,
+  → 200 { "provider": "stripe", "live": true,
           "display_name": "Grocery Shop Ltd" | null,
-          "key_last4": "x9Qa" | null (null for Connect: there's no key),
           "status": "connecting" | "active" | "invalid", "last_error": null | "…",
           "connected_at": "…" }
   → 200 null   card isn't set up (never connected, or disconnected)
-  "connecting" is only shown for a Connect account: Stripe sign-up started,
-  not finished. It turns "active" only when Stripe's event says the shop
-  can take payments, never because the owner came back from Stripe.
+  "connecting" means Stripe sign-up started but is not finished. It turns
+  "active" only when Stripe's event says the shop can take payments, never
+  because the owner came back from Stripe. No secret key is stored or sent.
 POST   /v1/vendor/payments/stripe/onboarding   (manage_payments: owner only), no body
   → 200 { "url": "https://connect.stripe.com/…", "expires_at": "…" }
-  Makes the vendor's Stripe account (Standard) if it has none, then a fresh,
+  Makes the vendor's Stripe account (Accounts v2, full dashboard) if it has none, then a fresh,
   single-use sign-up link. A second click, or a reconnect after DELETE,
   reuses the same Stripe account. Stripe sends the owner back to
   {PORTAL_BASE_URL}/vendor/payments/stripe/return, or
@@ -344,18 +341,16 @@ POST   /v1/vendor/payments/stripe/onboarding   (manage_payments: owner only), no
   409 card payments are already set up with Stripe
   502 Stripe didn't respond: try again
   404 this server has no Stripe Connect
-PUT    /v1/vendor/payments     (manage_payments: owner only)
-  { "provider": "stripe", "secret_key": "rk_live_…" }
-  → 200 the account as above (status "active"). The key is never sent back.
-  422 field provider:   "This payment provider isn't available" | "…can't be connected here"
-  422 field secret_key: "Enter your secret key" | "The provider rejected this key"
-                        | "Test keys can't be used here. Use your live key" (production only)
-  409 another connect for this vendor finished at the same moment: reload and try again
-  502 the provider didn't respond: try again (nothing was kept)
+  With only `fake` in PAYMENT_PROVIDERS (local development) the fake acts
+  like Connect: the call makes a fake account and turns the shop on at once
+  (status "active", same alerts as Stripe's "ready" event). It returns
+  { "url": "/vendor/payments/stripe/return", "expires_at": "…" }: a path on
+  the portal itself, so PORTAL_BASE_URL is not needed. The portal accepts
+  this one relative path, besides https *.stripe.com links.
 DELETE /v1/vendor/payments     (manage_payments: owner only)
   → 204; card checkout turns off. Payments already held still finish on the old account.
 ```
-Connecting a new key disables the previous account; orders already paid keep using the account they were paid with. Every connect, change (a connect that replaces a key) and removal emails the vendor's owners and the platform admins: what changed, who did it and when, and "If this wasn't you, contact us". A DELETE with no key connected sends nothing. If connecting fails after the key was checked, the account is shown with `status: "invalid"` and a `last_error` the owner can read.
+Connecting a new Stripe account disables the previous one; orders already paid keep using the account they were paid with. Every connect, change (a connect that replaces an account) and removal emails the vendor's owners and the platform admins: what changed, who did it and when, and "If this wasn't you, contact us". A DELETE with nothing connected sends nothing. If Stripe says the shop disconnected us, the account is shown with `status: "invalid"` and a `last_error` the owner can read.
 
 **After a failed charge** (`ready` + payment `capture_failed`), `next_statuses` has no `completed` / `out_for_delivery` and adds `cancelled` (`no_show` stays for collection). The shop can:
 
@@ -365,9 +360,9 @@ An order can be refunded more than once, up to what was captured. Each request a
 
 **Jobs**: unpaid orders are cancelled after `payment_deadline` with `rejection_reason = "payment_not_completed"` (the customer gets an email saying so). When an order with a card hold is rejected or cancelled by a vendor or an admin, or isn't accepted in time, a `void` job is queued in the same transaction as the status change. Marking an order `ready` queues a `capture` of its total the same way. A worker runs the jobs, retrying after 1, 3 and 5 minutes. If a `capture` gives up (the hold expired or the card was closed, or it ran out of retries), the job is marked `failed`, the payment `capture_failed` and the history gets a `payment` line ("Couldn't take £x from the card. Don't hand the order over."), all in one transaction. The order stays `ready` and can't be handed over until a retry succeeds; the shop can also cancel it (see "After a failed charge" above).
 
-**Local development**: `PAYMENT_PROVIDERS=fake` in `backend/.env`. `make seed` gives every vendor an active `fake` account. The fake payment page lives on the API at `/fake-pay/{ref}` (only routed when `fake` is enabled); Pay and Decline send a signed webhook through the real webhook route.
+**Local development**: `PAYMENT_PROVIDERS=fake` in `backend/.env`. `make seed` gives every vendor an active `fake` account. The fake payment page lives on the API at `/fake-pay/{ref}` (only routed when `fake` is enabled); Pay and Decline apply their event in the API itself, through the same code the Connect webhook uses.
 
-**Config (backend `.env`)**: `PAYMENT_PROVIDERS` (required, e.g. `fake` or `stripe`), `PAYMENT_WINDOW_MINUTES` (30), `APP_ENV` (required: `development`, `staging` or `production`; production refuses test keys), `PUBLIC_WEBHOOK_BASE_URL` (the public https address providers send webhooks to; required when a provider other than `fake` is enabled).
+**Config (backend `.env`)**: `PAYMENT_PROVIDERS` (required, e.g. `fake` or `stripe`), `PAYMENT_WINDOW_MINUTES` (30), `APP_ENV` (required: `development`, `staging` or `production`; production refuses a test platform key). With `stripe` enabled: `STRIPE_SECRET_KEY` (the platform key), `STRIPE_CONNECT_WEBHOOK_SECRET` and `PORTAL_BASE_URL`.
 
 ## Proposed (not built yet)
 

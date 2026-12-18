@@ -27,20 +27,11 @@ func testKey(t *testing.T) string {
 	return key
 }
 
-// testProvider builds a Stripe provider from the test key.
+// testProvider acts on the test key's own account (no shop account), so
+// these tests need no connected account.
 func testProvider(t *testing.T) payment.Provider {
 	t.Helper()
-	p, err := New(payment.Credentials{SecretKey: testKey(t)})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	return p
-}
-
-func TestNewRefusesEmptyKey(t *testing.T) {
-	if _, err := New(payment.Credentials{}); err == nil {
-		t.Fatal("New with no secret key: want an error, got nil")
-	}
+	return &Stripe{client: stripeapi.NewClient(testKey(t), stripeapi.WithBackends(quietBackends))}
 }
 
 // TestSessionParamsCardOnly guards the card-only rule (payments-guide):
