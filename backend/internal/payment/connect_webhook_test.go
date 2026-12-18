@@ -45,7 +45,7 @@ func TestConnectWebhookAccountChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeOnboarder{byKey: map[string]string{}, lost: map[string]bool{}}
-	svc := testService(t, pool, "development").WithOnboarding(fake, "https://portal.example.test")
+	svc := testService(t, pool).WithOnboarding(fake, "https://portal.example.test")
 	link, err := svc.StartStripeOnboarding(ctx, v.ID, uuid.Nil)
 	if err != nil {
 		t.Fatal(err)

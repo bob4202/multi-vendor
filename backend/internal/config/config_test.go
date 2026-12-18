@@ -16,6 +16,7 @@ func TestLoadStripe(t *testing.T) {
 		{"production test key", "stripe", "sk_test_abc", "whsec_x", "production", "test key"},
 		{"production live key", "stripe", "sk_live_abc", "whsec_x", "production", ""},
 		{"development test key", "stripe", "sk_test_abc", "whsec_x", "development", ""},
+		{"fake in production", "stripe,fake", "sk_live_abc", "whsec_x", "production", "fake in production"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -24,7 +25,6 @@ func TestLoadStripe(t *testing.T) {
 			t.Setenv("APP_ENCRYPTION_KEY", "enc")
 			t.Setenv("APP_ENV", tt.env)
 			t.Setenv("PAYMENT_PROVIDERS", tt.providers)
-			t.Setenv("PUBLIC_WEBHOOK_BASE_URL", "https://example.test")
 			t.Setenv("STRIPE_SECRET_KEY", tt.key)
 			t.Setenv("STRIPE_CONNECT_WEBHOOK_SECRET", tt.secret)
 			t.Setenv("PORTAL_BASE_URL", "https://portal.example.test")

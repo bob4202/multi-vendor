@@ -32,7 +32,7 @@ dev-tunnel: ## Like dev, behind an ngrok tunnel so Stripe webhooks reach you (NG
 	@./scripts/dev-tunnel.sh
 
 dev-backend: db-up ## Start Postgres and the Go API with live reload (air)
-	cd $(BACKEND) && $(LOAD_ENV) && PUBLIC_WEBHOOK_BASE_URL=$${TUNNEL_URL:-$$PUBLIC_WEBHOOK_BASE_URL} air
+	cd $(BACKEND) && $(LOAD_ENV) && air
 
 dev-frontend: ## Start the Next.js dev server
 	cd $(FRONTEND) && npm run dev

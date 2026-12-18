@@ -2,6 +2,8 @@ package fake
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,7 +20,6 @@ import (
 
 // Compile-time checks: the compiler complains here if a method is missing.
 var _ payment.Provider = (*Fake)(nil)
-var _ payment.Connector = (*Fake)(nil)
 
 // charge is what the fake remembers about ONE payment.
 type charge struct {
@@ -77,22 +79,13 @@ func takeFailure() error {
 	return err
 }
 
-type Fake struct {
-	key    string // secret key, taken from Credentials
-	secret string // webhook secret, taken from Credentials
-}
-
-// Keys with special meaning to VerifyCredentials, so tests and local runs
-// can try every answer the connect screen handles. Any other key is a
-// working test-mode key.
-const (
-	RejectedKey   = "fake_sk_rejected"
-	LiveKeyPrefix = "fake_sk_live_"
-)
+// Fake acts for one shop account, like Stripe Connect. Its memory of
+// charges is shared (see charges), so it needs nothing from Credentials.
+type Fake struct{}
 
 // New is the factory you register in the registry.
 func New(c payment.Credentials) (payment.Provider, error) {
-	return &Fake{key: c.SecretKey, secret: c.WebhookSecret}, nil
+	return &Fake{}, nil
 }
 
 func (f *Fake) Name() string { return "fake" }
@@ -230,8 +223,8 @@ func (f *Fake) Refund(ctx context.Context, ref string, amount int64, idemKey str
 	return refundRef, nil
 }
 
-// webhookBody is the JSON the fake's own Pay / Fail page will post to your
-// webhook route. Only id, kind and payment_id are required.
+// webhookBody is the fake's event format, as tests write them. Only id,
+// kind and payment_id are required.
 type webhookBody struct {
 	ID          string `json:"id"`
 	Kind        string `json:"kind"`
@@ -246,12 +239,8 @@ type webhookBody struct {
 	FailureCode string `json:"failure_code"`
 }
 
-func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, error) {
-	// Stand-in for a signature check: the header must carry the secret.
-	if r.Header.Get("X-Fake-Secret") != f.secret {
-		return payment.Event{}, false, errors.New("fake: bad signature")
-	}
-
+// ParseEvent reads one fake event. ok = false: a kind we don't use.
+func ParseEvent(body []byte) (payment.Event, bool, error) {
 	var b webhookBody
 	if err := json.Unmarshal(body, &b); err != nil {
 		return payment.Event{}, false, fmt.Errorf("fake: bad body: %w", err)
@@ -301,20 +290,28 @@ func (f *Fake) ParseWebhook(r *http.Request, body []byte) (payment.Event, bool, 
 	}, true, nil
 }
 
-// Connector: the vendor "connect" screen works locally with any key except
-// RejectedKey. Like Stripe, live or test is read from the key.
-func (f *Fake) VerifyCredentials(ctx context.Context) (payment.AccountInfo, error) {
-	if f.key == RejectedKey {
-		return payment.AccountInfo{}, fmt.Errorf("fake verify key: %w", payment.ErrInvalidCredentials)
-	}
-	return payment.AccountInfo{
-		DisplayName: "Fake Test Shop",
-		Live:        strings.HasPrefix(f.key, LiveKeyPrefix),
-	}, nil
+// Onboarder acts like Stripe Connect sign-up, for servers without Stripe:
+// the shop gets a fake account, and payment.Service turns it on at once.
+type Onboarder struct{}
+
+var _ payment.Onboarder = Onboarder{}
+
+func (Onboarder) Provider() string { return "fake" }
+
+// CreateAccount: the same key gives the same account, like Stripe's
+// idempotency keys.
+func (Onboarder) CreateAccount(_ context.Context, idemKey string) (string, bool, error) {
+	sum := sha256.Sum256([]byte(idemKey))
+	return "acct_fake_" + hex.EncodeToString(sum[:8]), false, nil
 }
 
-func (f *Fake) RegisterWebhook(ctx context.Context, url string) (string, string, error) {
-	return "fake_webhook", f.secret, nil
+// OnboardingLink: no sign-up pages, so straight back to the portal.
+func (Onboarder) OnboardingLink(_ context.Context, _, returnURL, _ string) (string, time.Time, error) {
+	return returnURL, time.Now().Add(time.Hour), nil
 }
 
-func (f *Fake) DeleteWebhook(ctx context.Context, webhookID string) error { return nil }
+// ParseConnectWebhook: the fake has no webhook. Its events come from its
+// own Pay page, in-process (payment.Service.SimulateFakeEvent).
+func (Onboarder) ParseConnectWebhook(*http.Request, []byte) (payment.ConnectEvent, bool, error) {
+	return payment.ConnectEvent{}, false, errors.New("fake: no Connect webhook")
+}

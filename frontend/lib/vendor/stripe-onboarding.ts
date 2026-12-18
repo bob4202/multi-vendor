@@ -13,9 +13,13 @@ export function paymentsPagePath(branches: { id: string }[], note: string) {
     : "/vendor"
 }
 
-// Only a https Stripe address is ever followed, so a bad API answer can't
-// send the owner to another site.
-export function isStripeUrl(raw: string): boolean {
+// Where the API's sign-up link may send the owner: a https Stripe address,
+// or (the fake provider, locally) straight to our own return page. Nothing
+// else, so a bad API answer can't send the owner to another site.
+const RETURN_PATH = "/vendor/payments/stripe/return"
+
+export function isSignUpUrl(raw: string): boolean {
+  if (raw === RETURN_PATH) return true
   try {
     const url = new URL(raw)
     return (
@@ -30,7 +34,7 @@ export function isStripeUrl(raw: string): boolean {
 // A fresh sign-up link for the signed-in owner's vendor.
 export async function stripeOnboardingUrl(): Promise<string> {
   const { url } = await vendorAPI.startStripeOnboarding()
-  if (!isStripeUrl(url)) {
+  if (!isSignUpUrl(url)) {
     console.error("stripe onboarding: the API returned a non-Stripe address")
     throw new ApiError(502, "Couldn't open Stripe. Try again in a moment.")
   }

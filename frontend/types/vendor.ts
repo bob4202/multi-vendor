@@ -176,13 +176,12 @@ export interface SyncState {
 export type PaymentAccountStatus = "connecting" | "active" | "invalid"
 export type KnownProviders = "stripe" | "fake"
 
+// The shop's own account on the provider (Stripe Connect, or the fake one
+// that acts like it locally).
 export interface PaymentAccount {
   provider: KnownProviders
-  // connect: Stripe Connect sign-up; key: an old pasted key (until MV-100).
-  kind: "connect" | "key"
   live: boolean
   display_name: string | null
-  key_last4: string | null // null for Connect: there's no key
   status: PaymentAccountStatus
   last_error: string | null
   connected_at: string

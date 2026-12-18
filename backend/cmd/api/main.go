@@ -81,9 +81,14 @@ func run(logger *slog.Logger) error {
 	}
 	logger.Info("payment providers", "enabled", cfg.PaymentProviders)
 
-	payments := payment.NewService(pool, providers, secretBox, cfg.OrderAcceptTimeout, logger).WithConnect(cfg.AppEnv, cfg.PublicWebhookBaseURL)
-	if providers.Has("stripe") {
+	payments := payment.NewService(pool, providers, cfg.OrderAcceptTimeout, logger)
+	// Shops sign up with Stripe Connect. Without Stripe, the fake provider
+	// acts like it, so the portal's Connect button works locally.
+	switch {
+	case providers.Has("stripe"):
 		payments.WithOnboarding(stripe.NewOnboarder(cfg.StripeSecretKey, cfg.StripeConnectWebhookSecret), cfg.PortalBaseURL)
+	case providers.Has("fake"):
+		payments.WithOnboarding(fake.Onboarder{}, cfg.PortalBaseURL)
 	}
 
 	queries := db.New(pool)
@@ -165,7 +170,7 @@ func buildPaymentRegistry(cfg config.Config) (payment.Registry, error) {
 	// The payment adapters compiled into this binary.
 	knownProviders := payment.Registry{
 		"fake":   fake.New,
-		"stripe": stripe.NewFactory(cfg.StripeSecretKey, cfg.StripeConnectWebhookSecret),
+		"stripe": stripe.NewFactory(cfg.StripeSecretKey),
 	}
 	reg := payment.Registry{}
 	for _, name := range cfg.PaymentProviders {

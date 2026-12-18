@@ -85,9 +85,8 @@ func NewRouter(d Deps) http.Handler {
 	// Versioned surface - /healthz stays outside it since load balancers and
 	// orchestrators expect a stable, unversioned health check.
 	r.Route("/v1", func(r chi.Router) {
-		// Called by vendors' payment providers; signed, no storefront key.
+		// The payment provider (Stripe Connect), for every shop; signed, no storefront key.
 		r.Post("/webhooks/stripe/connect", s.handleConnectWebhook)
-		r.Post("/webhooks/{provider}/{accountID}", s.handlePaymentWebhook)
 
 		r.Route("/admin", func(r chi.Router) {
 			r.Post("/auth/login", s.handleAdminLogin)
@@ -156,7 +155,6 @@ func NewRouter(d Deps) http.Handler {
 
 				// One payment account per vendor, not per branch.
 				r.With(requirePermission(portal.ViewPayments)).Get("/payments", s.handleVendorGetPayments)
-				r.With(requirePermission(portal.ManagePayments)).Put("/payments", s.handleVendorConnectPayments)
 				r.With(requirePermission(portal.ManagePayments)).Delete("/payments", s.handleVendorDisconnectPayments)
 				r.With(requirePermission(portal.ManagePayments)).Post("/payments/stripe/onboarding", s.handleVendorStripeOnboarding)
 

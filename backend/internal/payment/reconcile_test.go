@@ -4,9 +4,6 @@ package payment_test
 // round and applied through the webhook's own path. Requires DATABASE_URL.
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -113,10 +110,7 @@ func TestReconcileThenLateWebhookAppliesOnce(t *testing.T) {
 	e.reconcile()
 
 	body := `{"id":"evt_late_` + e.paymentID.String() + `","kind":"authorised","payment_id":"` + e.paymentID.String() + `","amount":2450}`
-	req := newWebhookRequest(e, body)
-	if err := e.svc.HandleWebhook(e.ctx, "fake", e.accountID, req, []byte(body)); err != nil {
-		t.Fatalf("webhook: %v", err)
-	}
+	e.deliver(body)
 
 	e.wantPaymentAndOrder(orderID, "authorised", "pending")
 	if n := e.count(`SELECT count(*) FROM order_status_events WHERE order_id = $1 AND to_status = 'pending'`, orderID); n != 1 {
@@ -133,10 +127,4 @@ func TestReconcilePaidAfterDeadlineVoids(t *testing.T) {
 	if n := e.count(`SELECT count(*) FROM payment_jobs WHERE payment_id = $1 AND kind = 'void'`, e.paymentID); n != 1 {
 		t.Errorf("void jobs = %d, want 1 (the hold must be released)", n)
 	}
-}
-
-func newWebhookRequest(e *refundEnv, body string) *http.Request {
-	r := httptest.NewRequest("POST", "/v1/webhooks/fake/"+e.accountID.String(), strings.NewReader(body))
-	r.Header.Set("X-Fake-Secret", webhookSecret)
-	return r
 }

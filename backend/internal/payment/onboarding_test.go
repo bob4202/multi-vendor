@@ -32,6 +32,8 @@ type fakeOnboarder struct {
 	next     payment.ConnectEvent // what ParseConnectWebhook returns
 }
 
+func (f *fakeOnboarder) Provider() string { return "stripe" }
+
 func (f *fakeOnboarder) CreateAccount(_ context.Context, idemKey string) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -72,7 +74,7 @@ func (f *fakeOnboarder) ParseConnectWebhook(r *http.Request, _ []byte) (payment.
 
 func TestStripeOnboardingOff(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := payment.NewService(nil, testRegistry(), testSecretBox(t), 0, logger)
+	svc := payment.NewService(nil, testRegistry(), 0, logger)
 	if _, err := svc.StartStripeOnboarding(context.Background(), uuid.New(), uuid.Nil); !errors.Is(err, payment.ErrOnboardingOff) {
 		t.Fatalf("err = %v, want ErrOnboardingOff", err)
 	}
@@ -99,7 +101,7 @@ func TestStripeOnboarding(t *testing.T) {
 	vendor := v.ID
 
 	fake := &fakeOnboarder{byKey: map[string]string{}, lost: map[string]bool{}}
-	svc := testService(t, pool, "development").WithOnboarding(fake, "https://portal.example.test/")
+	svc := testService(t, pool).WithOnboarding(fake, "https://portal.example.test/")
 
 	rows := func() (n int, acct string) {
 		t.Helper()
@@ -148,13 +150,13 @@ func TestStripeOnboarding(t *testing.T) {
 		t.Errorf("return URL = %q", fake.returns[0])
 	}
 
-	// The portal sees sign-up in progress, with no key.
+	// The portal sees sign-up in progress.
 	cur, err := svc.CurrentAccount(ctx, vendor)
 	if err != nil || cur == nil {
 		t.Fatalf("CurrentAccount = %v, %v", cur, err)
 	}
-	if !cur.Connect || cur.Status != "connecting" || cur.KeyLast4 != "" {
-		t.Errorf("CurrentAccount = %+v, want a connecting Connect account with no key", *cur)
+	if cur.Provider != "stripe" || cur.Status != "connecting" {
+		t.Errorf("CurrentAccount = %+v, want a connecting Stripe account", *cur)
 	}
 
 	// Ready: nothing to sign up for.

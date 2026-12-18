@@ -2,8 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -17,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"ecommerce/backend/internal/crypto"
 	"ecommerce/backend/internal/db"
 	"ecommerce/backend/internal/payment"
 	"ecommerce/backend/internal/payment/fake"
@@ -47,14 +44,8 @@ func TestVendorPaymentAccount(t *testing.T) {
 	suffix := strings.ToLower(uuid.NewString()[:8])
 	const password = "integration-test-pw"
 
-	raw := make([]byte, 32)
-	_, _ = rand.Read(raw)
-	box, err := crypto.NewSecretBox(base64.StdEncoding.EncodeToString(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	payments := payment.NewService(pool, payment.Registry{"fake": fake.New}, box, 5*time.Minute, logger).
-		WithConnect("development", "")
+	payments := payment.NewService(pool, payment.Registry{"fake": fake.New}, 5*time.Minute, logger).
+		WithOnboarding(fake.Onboarder{}, "")
 
 	vendor, err := svc.CreateVendor(ctx, "test-pay-"+suffix, "Pay Vendor")
 	if err != nil {
@@ -111,8 +102,8 @@ func TestVendorPaymentAccount(t *testing.T) {
 		return out.Token
 	}
 	owner, manager := login(ownerEmail), login(managerEmail)
-	connect := func(key string) (int, string) {
-		return call("PUT", "/v1/vendor/payments", owner, `{"provider":"fake","secret_key":"`+key+`"}`)
+	connect := func(token string) (int, string) {
+		return call("POST", "/v1/vendor/payments/stripe/onboarding", token, "")
 	}
 	checkoutOn := func() bool {
 		t.Helper()
@@ -128,45 +119,34 @@ func TestVendorPaymentAccount(t *testing.T) {
 		t.Fatalf("GET before connect: %d %s, want 200 null", status, body)
 	}
 
-	// A rejected key: 422 on secret_key, and card stays off.
-	if status, body := connect(fake.RejectedKey); status != http.StatusUnprocessableEntity || !strings.Contains(body, `"field":"secret_key"`) {
-		t.Fatalf("rejected key: %d %s, want 422 on secret_key", status, body)
-	}
-	if checkoutOn() {
-		t.Fatal("card is on after a rejected key")
-	}
-
-	// Connect: 200, the key never comes back, and GET shows it.
-	firstKey := "fake_sk_test_first1234"
-	status, body := connect(firstKey)
-	if status != http.StatusOK || !strings.Contains(body, `"status":"active"`) || !strings.Contains(body, `"key_last4":"1234"`) {
+	// Connect: the fake signs the shop up at once and sends the owner
+	// straight back to the portal.
+	status, body := connect(owner)
+	if status != http.StatusOK || !strings.Contains(body, `"url":"/vendor/payments/stripe/return"`) {
 		t.Fatalf("connect: %d %s", status, body)
 	}
-	if strings.Contains(body, firstKey) {
-		t.Fatal("the key came back in the response")
-	}
-	if status, body := call("GET", "/v1/vendor/payments", manager, ""); status != http.StatusOK || !strings.Contains(body, `"key_last4":"1234"`) {
+	if status, body := call("GET", "/v1/vendor/payments", manager, ""); status != http.StatusOK ||
+		!strings.Contains(body, `"status":"active"`) || !strings.Contains(body, `"provider":"fake"`) {
 		t.Fatalf("manager GET: %d %s", status, body)
+	}
+	if strings.Contains(body, "acct_") {
+		t.Fatalf("the shop account id leaked: %s", body)
 	}
 	if !checkoutOn() {
 		t.Fatal("card is off after connecting")
 	}
-	first, err := q.GetCurrentVendorPaymentAccount(ctx, vendor.ID)
-	if err != nil {
-		t.Fatal(err)
+	if status, _ := connect(owner); status != http.StatusConflict {
+		t.Errorf("connect again: %d, want 409", status)
 	}
 
-	// Connect a new key: the new account is active, the old one disabled.
-	if status, body := connect("fake_sk_test_second5678"); status != http.StatusOK || !strings.Contains(body, `"key_last4":"5678"`) {
-		t.Fatalf("reconnect: %d %s", status, body)
-	}
-	if old, err := q.GetVendorPaymentAccountCredentials(ctx, first.ID); err != nil || old.Status != "disabled" {
-		t.Fatalf("old account after reconnect: %q %v, want disabled", old.Status, err)
+	// Pasting a key is gone.
+	if status, _ := call("PUT", "/v1/vendor/payments", owner, `{"provider":"fake","secret_key":"fake_sk_test_12345678"}`); status != http.StatusMethodNotAllowed {
+		t.Errorf("PUT a key: %d, want 405", status)
 	}
 
 	// A manager may look but not change.
-	if status, _ := call("PUT", "/v1/vendor/payments", manager, `{"provider":"fake","secret_key":"fake_sk_test_nope0000"}`); status != http.StatusForbidden {
-		t.Errorf("manager PUT: %d, want 403", status)
+	if status, _ := connect(manager); status != http.StatusForbidden {
+		t.Errorf("manager connect: %d, want 403", status)
 	}
 	if status, _ := call("DELETE", "/v1/vendor/payments", manager, ""); status != http.StatusForbidden {
 		t.Errorf("manager DELETE: %d, want 403", status)

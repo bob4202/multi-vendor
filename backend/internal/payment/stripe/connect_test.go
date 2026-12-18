@@ -88,7 +88,7 @@ func TestConnectCallsNameTheShop(t *testing.T) {
 
 // The factory must build a Connect provider on the shop's account.
 func TestFactoryUsesShopAccount(t *testing.T) {
-	p, err := NewFactory("sk_test_platform", "whsec_x")(payment.Credentials{ProviderAccountID: "acct_shop"})
+	p, err := NewFactory("sk_test_platform")(payment.Credentials{ProviderAccountID: "acct_shop"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,36 +101,6 @@ func TestFactoryUsesShopAccount(t *testing.T) {
 		if on, ok := b.(onAccount); !ok || on.account != "acct_shop" {
 			t.Errorf("%s backend = %T, want onAccount for acct_shop", name, b)
 		}
-	}
-}
-
-// PAY-28 with Connect: only account_invalid means the shop cut us off. A
-// 401 or 403 is our platform key, and must not turn every shop's card off.
-func TestConnectErrors(t *testing.T) {
-	connect := &Stripe{account: "acct_shop"}
-	pasted := &Stripe{}
-	tests := []struct {
-		name    string
-		s       *Stripe
-		err     *stripeapi.Error
-		revoked bool
-	}{
-		{"connect: shop disconnected us", connect, &stripeapi.Error{HTTPStatusCode: 403, Code: stripeapi.ErrorCodeAccountInvalid}, true},
-		{"connect: platform key revoked", connect, &stripeapi.Error{HTTPStatusCode: 401}, false},
-		{"connect: platform key lacks permission", connect, &stripeapi.Error{HTTPStatusCode: 403}, false},
-		{"pasted key: revoked", pasted, &stripeapi.Error{HTTPStatusCode: 401}, true},
-	}
-	for _, tt := range tests {
-		got := tt.s.fail(opCapture, tt.err)
-		if errors.Is(got, payment.ErrInvalidCredentials) != tt.revoked {
-			t.Errorf("%s: %v, want revoked=%v", tt.name, got, tt.revoked)
-		}
-	}
-
-	// The usual mapping still applies on a Connect account.
-	got := connect.fail(opCapture, &stripeapi.Error{HTTPStatusCode: 400, Code: stripeapi.ErrorCodeChargeAlreadyCaptured})
-	if !errors.Is(got, payment.ErrAlreadyCaptured) {
-		t.Errorf("already captured on Connect = %v, want ErrAlreadyCaptured", got)
 	}
 }
 
@@ -151,5 +121,17 @@ func TestOnboardingLinkLostAccount(t *testing.T) {
 		if errors.Is(err, payment.ErrAccountLost) != tt.lost {
 			t.Errorf("HTTP %d %q: err = %v, want lost=%v", tt.err.HTTPStatusCode, tt.err.Code, err, tt.lost)
 		}
+	}
+}
+
+// Stripe refuses new Connect accounts on v1; this is the v2 shape agreed
+// for MV-11: a merchant the shop owns, which pays its own fees and losses.
+func TestAccountParams(t *testing.T) {
+	p := accountParams()
+	if *p.Dashboard != "full" || *p.Identity.Country != "gb" ||
+		*p.Defaults.Responsibilities.FeesCollector != "stripe" ||
+		*p.Defaults.Responsibilities.LossesCollector != "stripe" ||
+		!*p.Configuration.Merchant.Capabilities.CardPayments.Requested {
+		t.Errorf("account params = %+v", p)
 	}
 }

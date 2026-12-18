@@ -228,7 +228,7 @@ func main() {
 			log.Fatalf("seed payment account for %s: %v", v.slug, err)
 		}
 		if added {
-			log.Printf("  fake payment account ready (webhook secret: %s)", fakeWebhookSecret)
+			log.Printf("  fake payment account ready")
 		} else {
 			log.Printf("  payment account: already active, unchanged")
 		}

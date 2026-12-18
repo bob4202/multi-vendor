@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Starts an ngrok tunnel to the API, then `make dev` with PUBLIC_WEBHOOK_BASE_URL
-# pointing at the tunnel. Ctrl-C stops everything.
+# Starts an ngrok tunnel to the API, then `make dev`, so Stripe's Connect
+# webhook reaches you. Ctrl-C stops everything.
 #
 # Set NGROK_DOMAIN in backend/.env (your free static domain from the ngrok
-# dashboard) so the URL stays the same between runs: a shop's webhook URL is registered with
-# Stripe when its account is connected, so a new random URL breaks it.
+# dashboard) so the URL stays the same between runs: the Connect webhook in
+# the Stripe dashboard points at {tunnel}/v1/webhooks/stripe/connect.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,4 +30,4 @@ done
 [ -n "$url" ] || { echo "ngrok tunnel did not come up:"; cat /tmp/ngrok-dev.log; exit 1; }
 
 echo "Tunnel: $url -> localhost:$port   (inspect requests at http://127.0.0.1:4040)"
-TUNNEL_URL="$url" make dev
+make dev

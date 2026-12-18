@@ -39,7 +39,7 @@ func TestAdminVendorPayments(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	const adminKey = "admin-key"
-	payments := payment.NewService(pool, payment.Registry{"fake": fake.New}, nil, 5*time.Minute, logger)
+	payments := payment.NewService(pool, payment.Registry{"fake": fake.New}, 5*time.Minute, logger)
 	srv := httptest.NewServer(NewRouter(Deps{
 		Queries: db.New(pool), Portal: portal.NewService(pool), Platform: platform.NewService(pool),
 		Payments: payments, AdminKey: adminKey, Logger: logger,
@@ -74,15 +74,14 @@ func TestAdminVendorPayments(t *testing.T) {
 
 	var accountID uuid.UUID
 	err = pool.QueryRow(ctx, `
-		INSERT INTO vendor_payment_accounts (vendor_id, provider, live, secret_key_enc,
-			secret_key_last4, webhook_id, webhook_secret_enc, status)
-		VALUES ($1, 'fake', false, '\x00', '5678', 'fake_webhook', '\x00', 'active')
+		INSERT INTO vendor_payment_accounts (vendor_id, provider, live, provider_account_id, status)
+		VALUES ($1, 'fake', false, 'acct_fake_admin_view', 'active')
 		RETURNING id`, vendor.ID).Scan(&accountID)
 	if err != nil {
 		t.Fatalf("create account: %v", err)
 	}
 
-	// Same shape as the vendor endpoint: snake_case, last 4 only, no internal id.
+	// Same shape as the vendor endpoint: snake_case, no ids.
 	status, body := call(path, adminKey)
 	if status != http.StatusOK {
 		t.Fatalf("account: got %d %s", status, body)
@@ -91,10 +90,10 @@ func TestAdminVendorPayments(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &acc); err != nil {
 		t.Fatalf("decode %s: %v", body, err)
 	}
-	if acc["key_last4"] != "5678" || acc["status"] != "active" || acc["provider"] != "fake" {
+	if acc["status"] != "active" || acc["provider"] != "fake" {
 		t.Errorf("account body = %s", body)
 	}
-	for _, leak := range []string{"secret_key", "webhook", accountID.String(), `"ID"`} {
+	for _, leak := range []string{"acct_fake_admin_view", accountID.String(), `"ID"`} {
 		if strings.Contains(body, leak) {
 			t.Errorf("account body leaks %q: %s", leak, body)
 		}

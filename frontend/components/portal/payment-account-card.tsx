@@ -65,12 +65,6 @@ function PaymentAccountCard({
                 <dd className="truncate">{account.display_name}</dd>
               </div>
             )}
-            {account.key_last4 && (
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">Key</dt>
-                <dd className="font-mono">••••••••{account.key_last4}</dd>
-              </div>
-            )}
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">
                 {settingUp ? "Started" : "Connected"}

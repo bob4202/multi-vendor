@@ -3,7 +3,6 @@ package fake_test
 import (
 	"context"
 	"errors"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,7 +16,7 @@ import (
 func newFake(t *testing.T) payment.Provider {
 	t.Helper()
 	fake.Reset()
-	p, err := fake.New(payment.Credentials{WebhookSecret: "s3cret"})
+	p, err := fake.New(payment.Credentials{ProviderAccountID: "acct_fake_test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,20 +171,12 @@ func TestFailNextThenRetry(t *testing.T) {
 	}
 }
 
-func TestWebhook(t *testing.T) {
-	p := newFake(t)
+func TestParseEvent(t *testing.T) {
 	pid := uuid.New()
-
-	post := func(body, secret string) (payment.Event, bool, error) {
-		req := httptest.NewRequest("POST", "/v1/webhooks/fake/x", strings.NewReader(body))
-		if secret != "" {
-			req.Header.Set("X-Fake-Secret", secret)
-		}
-		return p.ParseWebhook(req, []byte(body))
-	}
+	post := func(body string) (payment.Event, bool, error) { return fake.ParseEvent([]byte(body)) }
 
 	good := `{"id":"evt_1","kind":"authorised","payment_id":"` + pid.String() + `","amount":2450}`
-	ev, ok, err := post(good, "s3cret")
+	ev, ok, err := post(good)
 	if err != nil || !ok {
 		t.Fatalf("good webhook: ok=%v err=%v", ok, err)
 	}
@@ -196,33 +187,32 @@ func TestWebhook(t *testing.T) {
 		t.Fatalf("provider ref should default to the CreateSession ref, got %q", ev.ProviderRef)
 	}
 
-	// Missing secret: rejected.
-	if _, _, err := post(good, ""); err == nil {
-		t.Fatal("missing secret should be rejected")
+	// No event id: rejected.
+	if _, _, err := post(`{"kind":"authorised","payment_id":"` + pid.String() + `"}`); err == nil {
+		t.Fatal("an event without an id should be rejected")
 	}
 
 	// A failed event carries its decline code.
 	failed := `{"id":"evt_3","kind":"failed","payment_id":"` + pid.String() + `","failure_code":"generic_decline"}`
-	if ev, ok, err := post(failed, "s3cret"); !ok || err != nil || ev.FailureCode != "generic_decline" {
+	if ev, ok, err := post(failed); !ok || err != nil || ev.FailureCode != "generic_decline" {
 		t.Fatalf("failed event should keep its code: %+v ok=%v err=%v", ev, ok, err)
 	}
 
 	// A kind we don't know: ignored, not an error.
 	odd := `{"id":"evt_2","kind":"banana","payment_id":"` + pid.String() + `"}`
-	if _, ok, err := post(odd, "s3cret"); ok || err != nil {
+	if _, ok, err := post(odd); ok || err != nil {
 		t.Fatalf("unknown kind should be ignored: ok=%v err=%v", ok, err)
 	}
 }
 
-func TestConnector(t *testing.T) {
-	p := newFake(t)
-	c, ok := p.(payment.Connector)
-	if !ok {
-		t.Fatal("fake provider should also be a Connector")
-	}
-	info, err := c.VerifyCredentials(context.Background())
-	if err != nil || info.DisplayName == "" {
-		t.Fatalf("verify: %+v %v", info, err)
+// The fake sign-up acts like Stripe's: the same key, the same account.
+func TestOnboarderCreateAccount(t *testing.T) {
+	o := fake.Onboarder{}
+	a, live, err := o.CreateAccount(context.Background(), "connect-account-1")
+	b, _, _ := o.CreateAccount(context.Background(), "connect-account-1")
+	c, _, _ := o.CreateAccount(context.Background(), "connect-account-2")
+	if err != nil || live || a != b || a == c || !strings.HasPrefix(a, "acct_fake_") {
+		t.Fatalf("accounts %q %q %q live=%v err=%v", a, b, c, live, err)
 	}
 }
 

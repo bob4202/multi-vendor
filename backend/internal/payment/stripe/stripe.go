@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
@@ -18,11 +17,11 @@ import (
 var _ payment.Provider = (*Stripe)(nil)
 
 type Stripe struct {
-	client        *stripeapi.Client
-	webhookSecret string
-	live          bool // from the key's prefix, see isLiveKey
-	// account is the shop's Connect account (acct_…), or "" for a pasted
-	// key. The client's backends add it to every call (onAccount).
+	client *stripeapi.Client
+	live   bool // from the platform key's prefix, see isLiveKey
+	// account is the shop's Connect account (acct_…). The client's backends
+	// add it to every call (onAccount). Only tests leave it "" (the
+	// platform's own account).
 	account string
 }
 
@@ -35,22 +34,21 @@ var quietBackends = stripeapi.NewBackendsWithConfig(&stripeapi.BackendConfig{
 	LeveledLogger: &stripeapi.LeveledLogger{Level: stripeapi.LevelNull},
 })
 
-// NewFactory builds Stripe providers for one platform. A Connect account
-// (c.ProviderAccountID set) uses the platform's key; a pasted-key account
-// still uses its own until Connect 5 (MV-100).
-func NewFactory(platformKey, connectWebhookSecret string) payment.Factory {
+// NewFactory builds Stripe providers for one platform: the platform's key,
+// acting for the shop's Connect account. Payment events come through the
+// platform's one Connect webhook (Onboarder.ParseConnectWebhook).
+func NewFactory(platformKey string) payment.Factory {
 	return func(c payment.Credentials) (payment.Provider, error) {
-		if c.ProviderAccountID == "" {
-			return New(c)
-		}
 		if platformKey == "" {
 			return nil, errors.New("stripe platform key not configured")
 		}
+		if c.ProviderAccountID == "" {
+			return nil, errors.New("stripe: no shop account to act for")
+		}
 		return &Stripe{
-			client:        stripeapi.NewClient(platformKey, stripeapi.WithBackends(accountBackends(quietBackends, c.ProviderAccountID))),
-			webhookSecret: connectWebhookSecret,
-			live:          isLiveKey(platformKey),
-			account:       c.ProviderAccountID,
+			client:  stripeapi.NewClient(platformKey, stripeapi.WithBackends(accountBackends(quietBackends, c.ProviderAccountID))),
+			live:    isLiveKey(platformKey),
+			account: c.ProviderAccountID,
 		}, nil
 	}
 }
@@ -117,38 +115,7 @@ func (b onAccount) CallMultipart(method, path, key, boundary string, body *bytes
 
 func (b onAccount) SetMaxNetworkRetries(n int64) { b.inner.SetMaxNetworkRetries(n) }
 
-// fail turns a Stripe error into ours. On a Connect account a 401 or 403 is
-// about our platform key, not the shop, so it must not turn the shop's card
-// payments off: it stays a plain error, retried and alerted as a failed job.
-// Only account_invalid means the shop disconnected us (PAY-28 "revoked").
-func (s *Stripe) fail(op string, err error) error {
-	var se *stripeapi.Error
-	if s.account == "" || !errors.As(err, &se) {
-		return stripeError(op, err)
-	}
-	if se.Code == stripeapi.ErrorCodeAccountInvalid {
-		return fmt.Errorf("stripe: %s: %s: %w", op, se.Code, payment.ErrInvalidCredentials)
-	}
-	if se.HTTPStatusCode == http.StatusUnauthorized || se.HTTPStatusCode == http.StatusForbidden {
-		return fmt.Errorf("stripe: %s: platform key refused (%d): %s", op, se.HTTPStatusCode, se.Msg)
-	}
-	return stripeError(op, err)
-}
-
-func New(c payment.Credentials) (payment.Provider, error) {
-	if c.SecretKey == "" {
-		return nil, errors.New("stripe api key not configured")
-	}
-
-	return &Stripe{
-		client:        stripeapi.NewClient(c.SecretKey, stripeapi.WithBackends(quietBackends)),
-		webhookSecret: c.WebhookSecret,
-		live:          isLiveKey(c.SecretKey),
-	}, nil
-}
-
-// isLiveKey reads live or test from the key itself, not from what the shop
-// told us. Anything that isn't a test key counts as live, so a key we don't
+// isLiveKey reads live or test from the platform key itself. Anything that isn't a test key counts as live, so a key we don't
 // recognise can't slip through as a test one.
 func isLiveKey(key string) bool {
 	return !strings.HasPrefix(key, "sk_test_") && !strings.HasPrefix(key, "rk_test_")
@@ -164,7 +131,7 @@ func (s *Stripe) CreateSession(ctx context.Context, in payment.SessionInput) (pa
 
 	result, err := s.client.V1CheckoutSessions.Create(ctx, param)
 	if err != nil {
-		return payment.Session{}, s.fail(opCreateSession, err)
+		return payment.Session{}, stripeError(opCreateSession, err)
 	}
 
 	return payment.Session{
@@ -224,7 +191,7 @@ func (s *Stripe) CheckSession(ctx context.Context, sessionID string) (payment.Ev
 	params.AddExpand("payment_intent") // otherwise only its id comes back
 	cs, err := s.client.V1CheckoutSessions.Retrieve(ctx, sessionID, params)
 	if err != nil {
-		return payment.Event{}, false, s.fail(opCheckSession, err)
+		return payment.Event{}, false, stripeError(opCheckSession, err)
 	}
 	pi := cs.PaymentIntent // nil until the customer has tried to pay
 
@@ -273,7 +240,7 @@ func (s *Stripe) Capture(ctx context.Context, ref string, amount int64, idemKey 
 	param.SetIdempotencyKey(idemKey)
 	_, err := s.client.V1PaymentIntents.Capture(ctx, ref, param)
 	if err != nil {
-		return s.fail(opCapture, err)
+		return stripeError(opCapture, err)
 	}
 	return nil
 }
@@ -286,7 +253,7 @@ func (s *Stripe) Void(ctx context.Context, ref string, idemKey string) error {
 		return nil // nothing left to release
 	}
 	if err != nil {
-		return s.fail(opVoid, err)
+		return stripeError(opVoid, err)
 	}
 	return nil
 }
@@ -299,7 +266,7 @@ func (s *Stripe) Refund(ctx context.Context, ref string, amount int64, idemKey s
 	param.SetIdempotencyKey(idemKey)
 	result, err := s.client.V1Refunds.Create(ctx, param)
 	if err != nil {
-		return "", s.fail(opRefund, err)
+		return "", stripeError(opRefund, err)
 	}
 	return result.ID, nil
 }

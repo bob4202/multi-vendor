@@ -3,35 +3,17 @@
 -- from here is open: write our row, commit, call, then record the result.
 
 -- Vendor payment accounts ---------------------------------------------------------
--- Summary queries never select the encrypted columns; only the *Credentials
--- queries do, for payment.Service to decrypt right before a provider call.
-
--- name: CreateVendorPaymentAccount :one
--- Step 3 of connecting: the row exists as 'connecting' so its id can go in
--- the webhook URL before the webhook is registered.
-INSERT INTO vendor_payment_accounts (
-    vendor_id, provider, live, display_name, secret_key_enc, secret_key_last4, created_by
-) VALUES (
-    sqlc.arg(vendor_id), sqlc.arg(provider), sqlc.arg(live), sqlc.narg(display_name),
-    sqlc.arg(secret_key_enc), sqlc.arg(secret_key_last4), sqlc.narg(created_by)
-)
-RETURNING id;
-
--- name: SetVendorPaymentAccountWebhook :execrows
--- Step 4: Stripe returns the signing secret only once, so store it at once.
-UPDATE vendor_payment_accounts
-SET webhook_id = sqlc.arg(webhook_id),
-    webhook_secret_enc = sqlc.arg(webhook_secret_enc)
-WHERE id = sqlc.arg(id)
-  AND status = 'connecting';
+-- Each row is one shop account on a provider (provider_account_id): Stripe
+-- Connect, or the fake provider acting like it. The platform holds the only
+-- key; a shop's row holds no secrets.
 
 -- name: RetireVendorPaymentAccounts :one
--- Step 5a, same transaction as ActivateVendorPaymentAccount (and the whole
--- of DELETE /v1/vendor/payments with keep_id = NULL): the current account
--- stops taking new checkouts. Its held payments still finish with its keys.
--- Returns how many of them were 'active' (MV-92: only a working key counts
--- as changed or removed; an 'invalid' row may be a failed connect). The
--- self-join reads the status from before the update.
+-- Same transaction as ActivateVendorPaymentAccount (and the whole of
+-- DELETE /v1/vendor/payments with keep_id = NULL): the current account
+-- stops taking new checkouts. Its held payments still finish. Returns how
+-- many of them were 'active' (MV-92: only a working account counts as
+-- changed or removed). The self-join reads the status from before the
+-- update.
 WITH retired AS (
     UPDATE vendor_payment_accounts a
     SET status = 'disabled'
@@ -45,18 +27,16 @@ WITH retired AS (
 SELECT count(*) FILTER (WHERE status = 'active') AS active_retired FROM retired;
 
 -- name: ActivateVendorPaymentAccount :one
--- Step 5b. No row = it wasn't 'connecting', or a pasted-key account has no
--- webhook yet. A Connect account has none of its own: its events come to
--- the platform's webhook (MV-99).
+-- The provider says the shop can take payments. No row = it wasn't
+-- 'connecting' any more.
 UPDATE vendor_payment_accounts
 SET status = 'active', last_error = NULL
 WHERE id = sqlc.arg(id)
   AND status = 'connecting'
-  AND (webhook_secret_enc IS NOT NULL OR provider_account_id IS NOT NULL)
-RETURNING id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at;
+RETURNING id, vendor_id, provider, live, display_name, provider_account_id, status, last_error, created_at;
 
 -- name: MarkVendorPaymentAccountInvalid :execrows
--- A failed connect, or the provider rejected the key later (revoked).
+-- The provider refused access to the shop's account (it disconnected us).
 -- Hides card at checkout until the owner reconnects. A disabled account
 -- stays disabled: it only finishes old payments.
 UPDATE vendor_payment_accounts
@@ -67,14 +47,11 @@ WHERE id = sqlc.arg(id)
 -- name: GetCurrentVendorPaymentAccount :one
 -- GET /v1/vendor/payments and the admin read-only view: the active account,
 -- or else the newest invalid one (so the owner sees why card is off) or
--- Stripe Connect sign-up in progress. A 'connecting' pasted-key row is a
--- connect still running, so it's left out. No row = card isn't set up
--- (respond null).
-SELECT id, vendor_id, provider, live, display_name, secret_key_last4, provider_account_id, status, last_error, created_at
+-- sign-up in progress. No row = card isn't set up (respond null).
+SELECT id, vendor_id, provider, live, display_name, provider_account_id, status, last_error, created_at
 FROM vendor_payment_accounts
 WHERE vendor_id = sqlc.arg(vendor_id)
-  AND (status IN ('active', 'invalid')
-    OR (status = 'connecting' AND provider_account_id IS NOT NULL))
+  AND status IN ('active', 'invalid', 'connecting')
 ORDER BY (status = 'active') DESC, created_at DESC
 LIMIT 1;
 
@@ -85,14 +62,13 @@ LIMIT 1;
 SELECT pg_advisory_xact_lock(hashtextextended('stripe-onboarding:' || sqlc.arg(vendor_id)::uuid::text, 0));
 
 -- name: GetVendorConnectAccount :one
--- The vendor's Stripe Connect account: an unfinished or working one first,
--- else the newest turned-off one, so a reconnect reuses the same Stripe
--- account. No row = the vendor never started Stripe sign-up.
-SELECT provider_account_id::text AS provider_account_id, live, status
+-- The vendor's account on this provider: an unfinished or working one
+-- first, else the newest turned-off one, so a reconnect reuses the same
+-- shop account. No row = the vendor never started sign-up.
+SELECT provider_account_id, live, status
 FROM vendor_payment_accounts
 WHERE vendor_id = sqlc.arg(vendor_id)
-  AND provider = 'stripe'
-  AND provider_account_id IS NOT NULL
+  AND provider = sqlc.arg(provider)
 ORDER BY (status <> 'disabled') DESC, created_at DESC
 LIMIT 1;
 
@@ -107,31 +83,31 @@ WHERE vendor_id = sqlc.arg(vendor_id)
   AND status IN ('connecting', 'invalid');
 
 -- name: ListConnectAccountRowIDs :many
--- Every row of one Stripe Connect account, any status: a payment event may
--- be for a payment made before a reconnect. A handful at most.
+-- Every row of one shop account, any status: a payment event may be for a
+-- payment made before a reconnect. A handful at most.
 -- Index: vendor_payment_accounts_connect_lookup_idx.
 SELECT id FROM vendor_payment_accounts
-WHERE provider = 'stripe' AND provider_account_id = sqlc.arg(provider_account_id)::text;
+WHERE provider = sqlc.arg(provider) AND provider_account_id = sqlc.arg(provider_account_id);
 
 -- name: GetLatestConnectRow :one
--- The row a Stripe account event is about: an unfinished or working one
--- first, else the newest. No row = an account we don't know.
+-- The row an account event is about: an unfinished or working one first,
+-- else the newest. No row = an account we don't know.
 -- Index: vendor_payment_accounts_connect_lookup_idx.
 SELECT id, vendor_id, status, created_by FROM vendor_payment_accounts
-WHERE provider = 'stripe' AND provider_account_id = sqlc.arg(provider_account_id)::text
+WHERE provider = sqlc.arg(provider) AND provider_account_id = sqlc.arg(provider_account_id)
 ORDER BY (status <> 'disabled') DESC, created_at DESC
 LIMIT 1;
 
 -- name: CreateVendorConnectAccount :exec
--- Stripe sign-up started. It stays 'connecting' until Stripe says the
--- shop can take payments (MV-99).
+-- Sign-up started. It stays 'connecting' until the provider says the shop
+-- can take payments (MV-99).
 INSERT INTO vendor_payment_accounts (vendor_id, provider, live, provider_account_id, created_by)
-VALUES (sqlc.arg(vendor_id), 'stripe', sqlc.arg(live), sqlc.arg(provider_account_id), sqlc.narg(created_by));
+VALUES (sqlc.arg(vendor_id), sqlc.arg(provider), sqlc.arg(live), sqlc.arg(provider_account_id), sqlc.narg(created_by));
 
 -- name: ListVendorPaymentAccounts :many
 -- Every account a vendor has connected, newest first. A vendor has a
 -- handful at most, so this isn't paginated.
-SELECT id, vendor_id, provider, live, display_name, secret_key_last4, status, last_error, created_at,
+SELECT id, vendor_id, provider, live, display_name, provider_account_id, status, last_error, created_at,
     EXISTS (SELECT 1 FROM payments p
       WHERE p.payment_account_id = a.id
         AND p.status IN ('created', 'authorised', 'capture_failed')) AS has_unsettled_payments
@@ -141,47 +117,20 @@ ORDER BY a.created_at DESC;
 
 -- name: GetBranchCheckoutAccount :one
 -- Checkout and GET /v1/store/branch: the account that takes this branch's
--- new payments, with its keys. No row = card is off, so no orders can be
+-- new payments. No row = card is off, so no orders can be
 -- placed (card is the only payment method).
-SELECT a.id, a.provider, a.live, a.secret_key_enc, a.webhook_secret_enc, a.provider_account_id
+SELECT a.id, a.provider, a.live, a.provider_account_id
 FROM branches b
 JOIN vendor_payment_accounts a ON a.vendor_id = b.vendor_id AND a.status = 'active'
 WHERE b.id = sqlc.arg(branch_id);
 
--- name: GetVendorPaymentAccountCredentials :one
--- Capture, void, refund and webhooks: always the account the payment was
--- made with, whatever its status now. Webhooks also check the provider in
--- the URL matches.
-SELECT id, vendor_id, provider, live, status, secret_key_enc, webhook_secret_enc
-FROM vendor_payment_accounts
-WHERE id = sqlc.arg(id);
-
--- name: ListRetiredPaymentAccountWebhooks :many
--- Cleanup job: disabled or invalid accounts whose webhook can now be
--- deleted from the provider, because none of their payments can still
--- change. Call DeleteWebhook, then ClearVendorPaymentAccountWebhook.
-SELECT a.id, a.provider, a.live, a.secret_key_enc, a.webhook_id
-FROM vendor_payment_accounts a
-WHERE a.status IN ('disabled', 'invalid')
-  AND a.webhook_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM payments p
-    WHERE p.payment_account_id = a.id
-      AND p.status IN ('created', 'authorised', 'capture_failed'))
-  AND NOT EXISTS (SELECT 1 FROM payment_jobs j
-    JOIN payments p ON p.id = j.payment_id
-    WHERE p.payment_account_id = a.id AND j.status = 'queued')
-ORDER BY a.updated_at
-LIMIT 20;
-
--- name: ClearVendorPaymentAccountWebhook :exec
-UPDATE vendor_payment_accounts
-SET webhook_id = NULL
-WHERE id = sqlc.arg(id)
-  AND status IN ('disabled', 'invalid');
+-- name: GetProviderAccountID :one
+-- The shop account a payment account row belongs to.
+SELECT provider_account_id FROM vendor_payment_accounts WHERE id = sqlc.arg(id);
 
 -- name: ListInvalidPaymentAccounts :many
 -- Admin "needs attention": vendors whose card checkout is off because the
--- provider rejected their key. Only the newest invalid row per vendor, and
+-- provider refused access to their account. Only the newest invalid row per vendor, and
 -- only if they haven't reconnected since.
 SELECT DISTINCT ON (a.vendor_id)
     a.id, a.vendor_id, v.name AS vendor_name, a.provider, a.last_error, a.updated_at
@@ -542,7 +491,7 @@ WHERE j.id IN (
   AND a.id = p.payment_account_id
 RETURNING j.id, j.payment_id, j.kind, j.amount, j.reason, j.attempts,
     p.order_id, p.payment_ref, p.status AS payment_status, p.amount_captured, p.amount_refunded,
-    a.id AS account_id, a.provider, a.live, a.secret_key_enc, a.provider_account_id;
+    a.id AS account_id, a.provider, a.live, a.provider_account_id;
 
 -- name: MarkPaymentJobDone :exec
 UPDATE payment_jobs
@@ -602,7 +551,7 @@ LIMIT sqlc.arg(page_limit)::int;
 -- on purpose: rare, and their check just fails until the payment deadline
 -- (a new key can't help yet, see MV-7).
 SELECT p.id, p.order_id, p.provider, p.payment_account_id, p.provider_ref,
-    a.live, a.secret_key_enc, a.provider_account_id
+    a.live, a.provider_account_id
 FROM payments p
 JOIN vendor_payment_accounts a ON a.id = p.payment_account_id
 WHERE p.status = 'created'

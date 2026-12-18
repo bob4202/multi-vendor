@@ -11,14 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"ecommerce/backend/internal/crypto"
 	"ecommerce/backend/internal/db"
 )
 
 // Service is the money side of an order: starting checkout on the
 // provider's hosted page, applying webhooks, and capturing, voiding and
-// refunding. Each payment is made with the vendor's own provider account,
-// so a Provider is built per call from the registry and their keys.
+// refunding. Each payment is made on the shop's own provider account, so
+// a Provider is built per call for that account.
 //
 // The one rule: never call a provider inside a DB transaction. A slow or
 // failing provider must not hold row locks, and a rollback can't undo a
@@ -27,7 +26,6 @@ type Service struct {
 	pool      *pgxpool.Pool
 	queries   *db.Queries
 	providers Registry
-	secret    *crypto.SecretBox
 	logger    *slog.Logger
 	now       func() time.Time // swapped in tests
 
@@ -35,22 +33,17 @@ type Service struct {
 	// (ORDER_ACCEPT_TIMEOUT_MINUTES): the countdown starts at payment.
 	acceptTimeout time.Duration
 
-	// For connecting shops' accounts: appEnv blocks test keys in production;
-	// webhook URLs are built from publicWebhookBaseURL. Set by WithConnect.
-	appEnv               string
-	publicWebhookBaseURL string
-
-	// Stripe Connect sign-up (MV-97). Set by WithOnboarding; nil = off.
+	// Shop sign-up (MV-97): Stripe Connect, or the fake one locally. Set by
+	// WithOnboarding; nil = off.
 	onboarder     Onboarder
 	portalBaseURL string
 }
 
-func NewService(pool *pgxpool.Pool, providers Registry, secret *crypto.SecretBox, acceptTimeout time.Duration, logger *slog.Logger) *Service {
+func NewService(pool *pgxpool.Pool, providers Registry, acceptTimeout time.Duration, logger *slog.Logger) *Service {
 	return &Service{
 		pool:          pool,
 		queries:       db.New(pool),
 		providers:     providers,
-		secret:        secret,
 		logger:        logger,
 		now:           time.Now,
 		acceptTimeout: acceptTimeout,
@@ -77,15 +70,8 @@ func (s *Service) CheckoutEnabled(ctx context.Context, branchID uuid.UUID) (bool
 	return s.providers.Has(account.Provider), nil
 }
 
-// WithConnect sets what ConnectAccount needs from config.
-func (s *Service) WithConnect(appEnv, publicWebhookBaseURL string) *Service {
-	s.appEnv = appEnv
-	s.publicWebhookBaseURL = publicWebhookBaseURL
-	return s
-}
-
-// markAccountInvalid turns card payments off for an account whose key the
-// provider refused, and queues an account_invalid alert in the same
+// markAccountInvalid turns card payments off for an account the provider
+// refused access to, and queues an account_invalid alert in the same
 // transaction, only when the account actually changed (not when it was
 // already invalid or disabled). Other errors are ignored.
 func (s *Service) markAccountInvalid(ctx context.Context, accountID uuid.UUID, cause error) error {

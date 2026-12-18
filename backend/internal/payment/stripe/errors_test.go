@@ -53,9 +53,9 @@ func TestStripeErrorMapping(t *testing.T) {
 		{"refund: code is per call (already captured means nothing here)", opRefund, fakeStripeErr(stripeapi.ErrorCodeChargeAlreadyCaptured, ""), nil},
 		{"unknown Stripe code is retried", opCapture, fakeStripeErr(stripeapi.ErrorCodeRateLimit, ""), nil},
 		{"not a Stripe error (network) is retried", opCapture, errors.New("connection reset"), nil},
-		{"revoked key (401)", opCapture, &stripeapi.Error{HTTPStatusCode: 401}, payment.ErrInvalidCredentials},
-		{"missing permission (403)", opRefund, &stripeapi.Error{HTTPStatusCode: 403}, payment.ErrInvalidCredentials},
-		{"checkout: revoked key", opCreateSession, &stripeapi.Error{HTTPStatusCode: 401}, payment.ErrInvalidCredentials},
+		{"shop disconnected us", opCapture, &stripeapi.Error{HTTPStatusCode: 403, Code: stripeapi.ErrorCodeAccountInvalid}, payment.ErrInvalidCredentials},
+		{"platform key revoked (401) is retried", opCapture, &stripeapi.Error{HTTPStatusCode: 401}, nil},
+		{"platform key lacks permission (403) is retried", opRefund, &stripeapi.Error{HTTPStatusCode: 403}, nil},
 		{"rate limited (429) is retried", opCapture, &stripeapi.Error{HTTPStatusCode: 429}, nil},
 	}
 	ours := []error{payment.ErrNotCapturable, payment.ErrAlreadyCaptured, payment.ErrNotRefundable, payment.ErrRefundTooLarge, payment.ErrInvalidCredentials}

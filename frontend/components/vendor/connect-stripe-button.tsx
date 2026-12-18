@@ -12,10 +12,8 @@ import { startStripeOnboardingAction } from "@/lib/vendor/actions"
 // /vendor/payments/stripe/return.
 function ConnectStripeButton({
   label = "Connect with Stripe",
-  variant = "default",
 }: {
   label?: string
-  variant?: "default" | "outline"
 }) {
   const [pending, startTransition] = useTransition()
 
@@ -28,7 +26,7 @@ function ConnectStripeButton({
   }
 
   return (
-    <Button variant={variant} disabled={pending} onClick={connect}>
+    <Button disabled={pending} onClick={connect}>
       {pending && <Loader2 className="animate-spin" />}
       {pending ? "Opening Stripe…" : label}
     </Button>

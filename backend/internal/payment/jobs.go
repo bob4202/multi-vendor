@@ -103,7 +103,7 @@ func (s *Service) refundJob(ctx context.Context, job db.ClaimDuePaymentJobsRow) 
 	}
 
 	provider, err := s.build(job.Provider, job.AccountID, job.Live,
-		job.SecretKeyEnc, nil, job.ProviderAccountID)
+		job.ProviderAccountID)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func (s *Service) captureJob(ctx context.Context, job db.ClaimDuePaymentJobsRow)
 	}
 
 	provider, err := s.build(job.Provider, job.AccountID, job.Live,
-		job.SecretKeyEnc, nil, job.ProviderAccountID)
+		job.ProviderAccountID)
 	if err != nil {
 		return err
 	}
@@ -190,7 +190,7 @@ func (s *Service) voidJob(ctx context.Context, job db.ClaimDuePaymentJobsRow) er
 	}
 
 	provider, err := s.build(job.Provider, job.AccountID, job.Live,
-		job.SecretKeyEnc, nil, job.ProviderAccountID)
+		job.ProviderAccountID)
 	if err != nil {
 		return err
 	}
