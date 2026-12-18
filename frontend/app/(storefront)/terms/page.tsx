@@ -54,9 +54,9 @@ const SECTIONS: { title: string; body: string[] }[] = [
     title: "Refunds",
     body: [
       "Refunds come from the shop. If something was wrong with your order, call the shop; it can refund all or part of what you paid.",
-      "A refund always goes back to the card you paid with. It usually reaches your account within 5 to 10 working days, depending on your bank.",
-      "Once your order is ready, it can't be cancelled, because the products are fresh and prepared for you. Orders that aren't collected in time are not refunded (see \"Collecting your order\").",
-      "Very rarely a refund can't reach your card, for example because the card was closed. The shop is told, so it can sort it out with you. Please call the shop if a refund hasn't arrived after 10 working days.",
+      "A refund always goes back to the card you paid with. It usually reaches your account within 10 working days, depending on your bank.",
+      "Once your order is ready, it can't be cancelled, because the products are fresh and prepared for you. The one exception: if your card can't be charged when the order is ready, the shop may try again or cancel the order, and you can't take the order until it's paid. Orders that aren't collected in time are not refunded (see \"Collecting your order\").",
+      "Very rarely a refund can't reach your card, for example because the card was closed. The shop can see this on your order and will sort it out with you. Please call the shop if a refund hasn't arrived after 10 working days.",
     ],
   },
   {
