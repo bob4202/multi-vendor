@@ -34,18 +34,35 @@ const SECTIONS: { title: string; body: string[] }[] = [
     ],
   },
   {
+    title: "Who you're buying from",
+    body: [
+      "You buy from the shop, not from us. Grocery Shop runs this website for the shop; the shop sells you the products and takes your payment.",
+      "Your card is paid to the shop's own account with its card payment provider (Stripe). Your bank statement usually shows the shop's name. We never hold your money and never see your full card details.",
+    ],
+  },
+  {
     title: "Paying",
     body: [
-      "You pay by card when you place your order. The shop takes the payment, through its own card payment provider.",
-      "The order total is held on your card, not taken. Your order goes to the shop once the hold is in place; if it isn't paid by the time shown on your order page, the order is cancelled.",
-      "When your order is ready, the shop takes the final total shown on your order page, after any substitutes or removed items. The rest of the hold is released.",
-      "If the shop declines or cancels your order before it's ready, the hold is released and nothing is taken.",
+      "You pay by card when you place your order. Apple Pay and Google Pay count as card payments.",
+      "First, the order total is put on hold on your card. A hold isn't a payment: the money stays in your account, but you can't spend it while it's held, and your bank may show it as \"pending\". Your order goes to the shop once the hold is in place. If it isn't in place by the time shown on your order page, the order is cancelled.",
+      "When your order is ready, the shop takes the final total shown on your order page, after any substitutes or removed items. Only then is money taken. The rest of the hold is released.",
+      "If the shop declines or cancels your order before it's ready, or doesn't accept it in time, the whole hold is released and nothing is taken.",
+      "Your bank decides how fast a released hold disappears from your account. It's often within a few days, but it can take longer.",
+    ],
+  },
+  {
+    title: "Refunds",
+    body: [
+      "Refunds come from the shop. If something was wrong with your order, call the shop; it can refund all or part of what you paid.",
+      "A refund always goes back to the card you paid with. It usually reaches your account within 5 to 10 working days, depending on your bank.",
+      "Once your order is ready, it can't be cancelled, because the products are fresh and prepared for you. Orders that aren't collected in time are not refunded (see \"Collecting your order\").",
+      "Very rarely a refund can't reach your card, for example because the card was closed. The shop is told, so it can sort it out with you. Please call the shop if a refund hasn't arrived after 10 working days.",
     ],
   },
   {
     title: "Questions",
     body: [
-      "If something isn't right with your order, please call the shop. You'll find the number in your order emails.",
+      "If something isn't right with your order or a payment, please call the shop. You'll find the number in your order emails and on the About page.",
     ],
   },
 ]
