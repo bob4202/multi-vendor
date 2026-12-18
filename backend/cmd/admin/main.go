@@ -7,13 +7,7 @@
 //	    appears in shell history or the process list - `make admin` prompts
 //	    for it without echoing.
 //
-//	admin storefront-key --host HOST
-//	    Issue a new storefront key for the branch with that inventory host
-//	    and print it as frontend/.env lines (BRANCH_ID, STOREFRONT_KEY).
-//	    Replaces any existing key, so a storefront still using the old one
-//	    stops working. `make setup` uses it for local development.
-//
-// Both need DATABASE_URL.
+// It needs DATABASE_URL.
 package main
 
 import (
@@ -25,18 +19,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"ecommerce/backend/internal/crypto"
-	"ecommerce/backend/internal/db"
 	"ecommerce/backend/internal/platform"
 )
 
 const usage = `usage:
-  admin create --email EMAIL --name NAME   (password on stdin)
-  admin storefront-key --host HOST`
+  admin create --email EMAIL --name NAME   (password on stdin)`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -64,8 +53,6 @@ func run(args []string) error {
 	switch args[0] {
 	case "create":
 		return createAdmin(ctx, pool, args[1:])
-	case "storefront-key":
-		return storefrontKey(ctx, pool, args[1:])
 	default:
 		return errors.New(usage)
 	}
@@ -103,42 +90,5 @@ func createAdmin(ctx context.Context, pool *pgxpool.Pool, args []string) error {
 		return err
 	}
 	fmt.Printf("Created platform admin %s <%s>\n", admin.Name, admin.Email)
-	return nil
-}
-
-func storefrontKey(ctx context.Context, pool *pgxpool.Pool, args []string) error {
-	fs := flag.NewFlagSet("storefront-key", flag.ContinueOnError)
-	host := fs.String("host", "", "the branch's inventory system host")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if *host == "" {
-		return errors.New("--host is required")
-	}
-
-	var branchID uuid.UUID
-	err := pool.QueryRow(ctx, `SELECT id FROM branches WHERE host = $1 ORDER BY created_at LIMIT 1`, *host).Scan(&branchID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("no branch with host %q (run make seed first?)", *host)
-	}
-	if err != nil {
-		return err
-	}
-
-	key, err := crypto.GenerateAPIKey()
-	if err != nil {
-		return err
-	}
-	prefix := crypto.KeyPrefix(key)
-	if _, err := db.New(pool).SetBranchStorefrontKey(ctx, db.SetBranchStorefrontKeyParams{
-		ID:                     branchID,
-		StorefrontApiKeyHash:   crypto.HashAPIKey(key),
-		StorefrontApiKeyPrefix: &prefix,
-	}); err != nil {
-		return fmt.Errorf("store key: %w", err)
-	}
-
-	// stdout is exactly the .env lines, so scripts can capture it.
-	fmt.Printf("BRANCH_ID=%s\nSTOREFRONT_KEY=%s\n", branchID, key)
 	return nil
 }

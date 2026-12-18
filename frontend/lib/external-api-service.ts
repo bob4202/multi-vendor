@@ -3,6 +3,7 @@ import "server-only"
 import { cookies } from "next/headers"
 
 import { config } from "./config"
+import { storeHost } from "./site"
 import { CUSTOMER_SESSION_COOKIE } from "@/lib/customer/constants"
 import type { Product, ProductSort } from "@/types/product"
 import type { Category } from "@/types/category"
@@ -24,6 +25,15 @@ interface PaginatedResponse<T> {
   total_pages: number
 }
 
+// The storefront key, and which store this request is for (the address the
+// customer used). Every /v1/store call sends both.
+async function storeHeaders(): Promise<Record<string, string>> {
+  return {
+    Authorization: `Bearer ${config.api.storefrontKey}`,
+    "X-Store-Host": await storeHost(),
+  }
+}
+
 // Returns the parsed JSON body directly - callers don't (and shouldn't) see
 // the raw Response. A 404 resolves to null instead of throwing, since "not
 // found" is an expected outcome (e.g. a bad product id), not a failure.
@@ -38,7 +48,7 @@ async function fetchExternal<T>(
   const res = await fetch(`${baseUrl}${endpoint}`, {
     ...options,
     headers: {
-      Authorization: `Bearer ${config.api.storefrontKey}`,
+      ...(await storeHeaders()),
       "Content-Type": "application/json",
       ...options.headers,
     },
@@ -71,7 +81,7 @@ async function requestExternal<T>(
     cache: "no-store",
     ...options,
     headers: {
-      Authorization: `Bearer ${config.api.storefrontKey}`,
+      ...(await storeHeaders()),
       "Content-Type": "application/json",
       ...options.headers,
     },
@@ -295,7 +305,7 @@ export const externalAPI = {
       `${baseUrl}/v1/store/orders/${encodeURIComponent(id)}/events`,
       {
         headers: {
-          Authorization: `Bearer ${config.api.storefrontKey}`,
+          ...(await storeHeaders()),
           Accept: "text/event-stream",
           ...(await customerHeaders()),
         },

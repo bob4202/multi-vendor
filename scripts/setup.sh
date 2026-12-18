@@ -2,7 +2,7 @@
 # Local development setup. Safe to run again: it never overwrites a value
 # you've already set, and every step is idempotent.
 #
-#   scripts/setup.sh            env files + install + database + seed + storefront key
+#   scripts/setup.sh            env files + install + database + seed
 #   scripts/setup.sh --env-only just create/fill the .env files
 #   scripts/setup.sh --reset    wipe the local database and seed fresh demo data
 #                               (asks first; FORCE=1 skips the question)
@@ -13,8 +13,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 BACKEND_ENV=backend/.env
 FRONTEND_ENV=frontend/.env
-# The seeded branch the local storefront shows.
-DEMO_BRANCH_HOST=stratford-demo
 
 say()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 ok()   { printf '    \033[32m✓\033[0m %s\n' "$*"; }
@@ -86,6 +84,22 @@ setup_env_files() {
     skip "VAPID keys already set"
   fi
 
+  # The storefront app's one key for every store: the API checks it, the
+  # frontend sends it. Kept in step in both files.
+  local store_key
+  store_key=$(get_env "$BACKEND_ENV" STOREFRONT_API_KEY)
+  if [[ -z $store_key ]]; then
+    store_key=$(openssl rand -hex 32)
+    set_env "$BACKEND_ENV" STOREFRONT_API_KEY "$store_key"
+    ok "generated STOREFRONT_API_KEY"
+  else
+    skip "STOREFRONT_API_KEY already set"
+  fi
+  if [[ $(get_env "$FRONTEND_ENV" STOREFRONT_KEY) != "$store_key" ]]; then
+    set_env "$FRONTEND_ENV" STOREFRONT_KEY "$store_key"
+    ok "set the frontend's STOREFRONT_KEY to match"
+  fi
+
   # The frontend calls the API on the backend's own address.
   if [[ -z $(get_env "$FRONTEND_ENV" BASE_URL) ]]; then
     local addr port
@@ -105,21 +119,6 @@ wait_for_postgres() {
     sleep 1
   done
   die "Postgres didn't become ready in 30s (check: docker compose -f backend/docker-compose.yml logs)"
-}
-
-setup_storefront_key() {
-  say "Storefront branch for the local shop"
-  if [[ ${1:-} != --force && -n $(get_env "$FRONTEND_ENV" STOREFRONT_KEY) && -n $(get_env "$FRONTEND_ENV" BRANCH_ID) ]]; then
-    skip "BRANCH_ID and STOREFRONT_KEY already set"
-    return
-  fi
-  # Issues a fresh key for the demo branch (keys are only stored hashed,
-  # so an earlier one can't be read back) and prints the two .env lines.
-  local lines
-  lines=$(cd backend && set -a && . ./.env && set +a && go run ./cmd/admin storefront-key --host "$DEMO_BRANCH_HOST")
-  set_env "$FRONTEND_ENV" BRANCH_ID "$(grep '^BRANCH_ID=' <<<"$lines" | cut -d= -f2-)"
-  set_env "$FRONTEND_ENV" STOREFRONT_KEY "$(grep '^STOREFRONT_KEY=' <<<"$lines" | cut -d= -f2-)"
-  ok "storefront set to the demo branch ($DEMO_BRANCH_HOST)"
 }
 
 # Wipes every table in the local database (the whole public schema), then
@@ -154,9 +153,6 @@ reset_database() {
   say "Migrating and seeding the database"
   make --no-print-directory migrate
   make --no-print-directory seed
-
-  # Fresh rows mean new branch ids and keys: always re-point the storefront.
-  setup_storefront_key --force
   say "Fresh demo data is ready. Restart make dev if it was running."
 }
 
@@ -185,11 +181,11 @@ say "Migrating and seeding the database"
 make --no-print-directory migrate
 make --no-print-directory seed
 
-setup_storefront_key
 
 say "All set. Start everything with: make dev"
 cat <<'MSG'
-    Shop:          http://localhost:3000
+    Shops:         http://localhost:3000 (Stratford), http://ilford.localhost:3000,
+                   http://leeds.localhost:3000 (one app; the address picks the shop)
     Vendor portal: http://localhost:3000/vendor   (owner@group.example)
     Admin:         http://localhost:3000/admin    (admin@groceryshop.example)
     Password for the demo logins: see the seed output above (default shop-demo-2026)

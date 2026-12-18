@@ -14,7 +14,7 @@ You build it; this guide tells you **what** to build and **how to know it's righ
 
 ### Contract (the frontend is built against this, so don't change it without updating the frontend)
 
-Request headers: `Authorization: Bearer <storefront key>`, `Idempotency-Key: <uuid>`
+Request headers: `Authorization: Bearer <storefront key>`, `X-Store-Host: <shop address>`, `Idempotency-Key: <uuid>`
 
 ```json
 {

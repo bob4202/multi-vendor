@@ -5,7 +5,6 @@ import { ArrowLeft } from "lucide-react"
 
 import { PageHeader } from "@/components/common/page-header"
 import { BranchForm } from "@/components/admin/branch-form"
-import { StorefrontKeyPanel } from "@/components/admin/storefront-key-panel"
 import { SyncStatus } from "@/components/admin/sync-status"
 import { StoreInfoForm } from "@/components/portal/store-info-form"
 import { SyncButton } from "@/components/portal/sync-button"
@@ -16,7 +15,6 @@ import {
   triggerBranchSyncAction,
 } from "@/lib/admin/actions"
 import { adminAPI } from "@/lib/admin/api"
-import { config } from "@/lib/config"
 
 export const metadata: Metadata = { title: "Branch" }
 
@@ -68,14 +66,6 @@ export default async function AdminBranchPage({ params }: Props) {
             syncAction={triggerBranchSyncAction}
           />
         </div>
-      </Section>
-
-      <Section title="Storefront key">
-        <StorefrontKeyPanel
-          branchId={branchId}
-          keyPrefix={branch.storefront_api_key_prefix}
-          apiBaseUrl={config.api.baseUrl ?? ""}
-        />
       </Section>
 
       <Section title="Inventory sync">

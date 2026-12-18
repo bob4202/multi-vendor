@@ -1,6 +1,19 @@
 # API reference
 
-Contracts between the Go API and the Next.js frontend. They follow the existing conventions: `/v1/store/*`, branch taken from the `Authorization: Bearer <storefront key>` header, snake_case, money in **pence**, 404 for not found. Only the Next server calls the API, so no CORS is needed.
+Contracts between the Go API and the Next.js frontend. They follow the existing conventions: `/v1/store/*`, snake_case, money in **pence**, 404 for not found. Only the Next server calls the API, so no CORS is needed.
+
+## Which store a storefront call is for
+
+One storefront app serves every store. Every `/v1/store/*` call sends:
+
+```
+Authorization: Bearer <STOREFRONT_API_KEY>   the app's one key, the same for every store
+X-Store-Host: leeds.example.com              the address the customer used (port ignored, any case)
+```
+The API picks the active branch whose `storefront_url` has that host (`branches.storefront_host`, unique). No branch ID is ever in the URL.
+- 401 wrong or missing key · 400 no `X-Store-Host` · 404 `"shop not found"`: no active branch has this address.
+- A new store goes live by setting its web address (`storefront_url`) in the admin side and pointing the address at the app. No deploy, no key per store.
+- A shop's own domain later: set it as the `storefront_url` and point its DNS at the app; the app's host needs an HTTPS certificate for it.
 
 ## Batch product lookup
 
@@ -191,7 +204,7 @@ POST /v1/admin/auth/login | /auth/logout          GET /v1/admin/me
 GET  /v1/admin/overview        → { counts, attention[{kind, vendor_*, branch_*, detail, since}], recent_activity[] }
 GET  /v1/admin/vendors?q=      → [{ id, slug, name, is_active, branch_count, user_count, pending_invites }]
 POST /v1/admin/vendors         { slug, name }
-GET  /v1/admin/vendors/{id}    → vendor + branches[{ has_store_details, storefront_api_key_prefix, last_sync_* }] + users[{ status: active|invited|invite_expired|locked|disabled }]
+GET  /v1/admin/vendors/{id}    → vendor + branches[{ has_store_details, storefront_url, last_sync_* }] + users[{ status: active|invited|invite_expired|locked|disabled }]
 GET  /v1/admin/vendors/{id}/payments → the vendor's payment account, same shape as GET /v1/vendor/payments, or null; read-only, 404 unknown vendor
 PATCH /v1/admin/vendors/{id}   { name?, is_active? }      deactivating signs the vendor's users out at once
 POST /v1/admin/vendors/{id}/users                { email, name, role, password?, branch_ids? }
@@ -205,7 +218,7 @@ POST /v1/admin/branches        now requires vendor_id (plus the existing branch,
 GET  /v1/admin/inventory-providers → { providers: ["connect", "fake"] }   enabled by INVENTORY_PROVIDERS
 ```
 
-Attention kinds, most urgent first: `payment_account_invalid` (card payments are off because the provider rejected the vendor's key; `vendor_*` only, detail ends with the account's `last_error`), `sync_failed`, `account_locked`, `vendor_without_owner`, `invite_expired`, `invite_pending`, `no_store_details`, `no_storefront_key`, `never_synced`.
+Attention kinds, most urgent first: `payment_account_invalid` (card payments are off because the provider rejected the vendor's key; `vendor_*` only, detail ends with the account's `last_error`), `sync_failed`, `account_locked`, `vendor_without_owner`, `invite_expired`, `invite_pending`, `no_store_details`, `no_storefront_url` (no web address, so the shop isn't live), `never_synced`.
 
 ## Customer side
 
@@ -259,7 +272,7 @@ GET  …/events                              → text/event-stream, "event: orde
 ```
 Order summary and detail gain `awaiting_customer`, `collect_by`; detail also `allow_substitutions`, `ready_at`, `requires_collection_code` (staff never see the code itself), and items gain the same `id/status/charged_total/substitution` fields as the storefront. `next_statuses` leaves out `ready` while an answer is pending. Events gain `kind` (`status` | `substitution` | `removed` | `code_override` | `payment`; `payment` events don't change the status, so `from_status` = `to_status`, and the note says what happened).
 
-**Admin API addition**: branches get `storefront_url` (used for links in emails).
+**Admin API addition**: branches get `storefront_url`: the shop's web address, with no path (e.g. `https://leeds.example.com`). The storefront app finds the branch by its host, and order emails link to it. Saved lower-case without a trailing slash; 422 on `storefront_url` if it has a path, query or login part, or if another branch already uses the same host.
 
 **Config (backend `.env`)**: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `SUBSTITUTION_TIMEOUT_MINUTES` (10), `COLLECTION_WINDOW_MINUTES` (60), `COLLECTION_GRACE_MINUTES` (6). Mailpit runs in `docker-compose` (SMTP 1025, inbox http://localhost:8025).
 

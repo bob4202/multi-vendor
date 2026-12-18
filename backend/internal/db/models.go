@@ -30,11 +30,10 @@ type Branch struct {
 	UpdatedAt                       pgtype.Timestamptz `json:"updated_at"`
 	AllowedSecondaryDepartmentUuids []string           `json:"allowed_secondary_department_uuids"`
 	AllowedProductRefs              []string           `json:"allowed_product_refs"`
-	StorefrontApiKeyHash            []byte             `json:"storefront_api_key_hash"`
-	StorefrontApiKeyPrefix          *string            `json:"storefront_api_key_prefix"`
 	VendorID                        uuid.UUID          `json:"vendor_id"`
 	StorefrontUrl                   *string            `json:"storefront_url"`
 	InventoryProvider               string             `json:"inventory_provider"`
+	StorefrontHost                  *string            `json:"storefront_host"`
 }
 
 type BranchHoursException struct {

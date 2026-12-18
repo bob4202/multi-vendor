@@ -112,9 +112,9 @@ UPDATE vendors SET name = $2, is_active = $3 WHERE id = $1 RETURNING *;
 
 -- name: ListVendorBranchesForAdmin :many
 -- One row per branch with what the admin needs to see at a glance: is it
--- set up (store details, storefront key) and how did the last product sync go.
+-- set up (store details, web address) and how did the last product sync go.
 SELECT
-    b.id, b.name, b.host, b.is_active, b.storefront_api_key_prefix,
+    b.id, b.name, b.host, b.is_active, b.storefront_url,
     EXISTS (SELECT 1 FROM branch_info bi WHERE bi.branch_id = b.id) AS has_store_details,
     ss.last_run_at AS last_sync_at,
     ss.last_run_status AS last_sync_status,
@@ -148,7 +148,7 @@ SELECT
     (SELECT count(*) FROM vendors WHERE is_active)::int AS active_vendors,
     (SELECT count(*) FROM branches WHERE is_active)::int AS active_branches,
     (SELECT count(*) FROM branches b
-        WHERE b.is_active AND b.storefront_api_key_hash IS NOT NULL
+        WHERE b.is_active AND b.storefront_host IS NOT NULL
           AND EXISTS (SELECT 1 FROM sync_state s WHERE s.branch_id = b.id AND s.resource = 'product' AND s.last_run_status = 'success')
     )::int AS live_branches,
     (SELECT count(*) FROM vendor_users WHERE password_hash IS NULL)::int AS pending_invites,
@@ -171,13 +171,13 @@ SELECT * FROM (
     SELECT
         b.id AS branch_id, b.name AS branch_name, v.id AS vendor_id, v.name AS vendor_name, b.created_at,
         NOT EXISTS (SELECT 1 FROM sync_state s WHERE s.branch_id = b.id) AS never_synced,
-        (b.storefront_api_key_hash IS NULL)::boolean AS no_storefront_key,
+        (b.storefront_host IS NULL)::boolean AS no_storefront_url,
         NOT EXISTS (SELECT 1 FROM branch_info bi WHERE bi.branch_id = b.id) AS no_store_details
     FROM branches b
     JOIN vendors v ON v.id = b.vendor_id
     WHERE b.is_active AND v.is_active
 ) t
-WHERE never_synced OR no_storefront_key OR no_store_details
+WHERE never_synced OR no_storefront_url OR no_store_details
 ORDER BY created_at DESC;
 
 -- name: ListPendingVendorInvites :many

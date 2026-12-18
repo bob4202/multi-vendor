@@ -56,28 +56,28 @@ function readStoredCart(storageKey: string): CartItem[] {
 }
 
 interface CartProviderProps {
-  branchId: string
+  store: string // the store's address (storeHost), see cartStorageKey
   children: ReactNode
 }
 
-function CartProvider({ branchId, children }: CartProviderProps) {
+function CartProvider({ store, children }: CartProviderProps) {
   const [items, setItems] = useState<CartItem[]>([])
   const [isOpen, setOpen] = useState(false)
   const [ready, setReady] = useState(false)
   // The key the current `items` were loaded from - null until hydrated.
-  // Saving goes through this rather than the branchId prop so a branch
-  // switch can't write the old branch's items under the new branch's key.
+  // Saving goes through this rather than the store prop so a store switch
+  // can't write the old store's items under the new store's key.
   const loadedKey = useRef<string | null>(null)
 
   // Server render (and the client's first render, before hydration) always
   // starts from an empty cart, so there's nothing to mismatch. Once mounted,
   // read sessionStorage and flip the (client-only) real state in.
   useEffect(() => {
-    const storageKey = cartStorageKey(branchId)
+    const storageKey = cartStorageKey(store)
     loadedKey.current = storageKey
     setItems(readStoredCart(storageKey))
     setReady(true)
-  }, [branchId])
+  }, [store])
 
   // Wait for `ready`: on the load commit `items` is still the empty initial
   // state, and saving it would overwrite the stored cart.

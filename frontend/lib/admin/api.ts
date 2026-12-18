@@ -11,7 +11,6 @@ import type {
   Invite,
   PlatformAdmin,
   PlatformOverview,
-  StorefrontKey,
 } from "@/types/admin"
 import type { Category } from "@/types/category"
 import type {
@@ -118,11 +117,6 @@ export const adminAPI = {
     request<StoreInfo>(`/branches/${id(branchId)}/info`, {
       method: "PUT",
       body: info,
-    }),
-
-  issueStorefrontKey: (branchId: string) =>
-    request<StorefrontKey>(`/branches/${id(branchId)}/storefront-key`, {
-      method: "POST",
     }),
 
   triggerSync: (branchId: string) =>

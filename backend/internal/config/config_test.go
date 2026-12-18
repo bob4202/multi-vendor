@@ -22,6 +22,7 @@ func TestLoadStripe(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://x")
 			t.Setenv("ADMIN_API_KEY", "admin")
+			t.Setenv("STOREFRONT_API_KEY", strings.Repeat("s", 32))
 			t.Setenv("APP_ENCRYPTION_KEY", "enc")
 			t.Setenv("APP_ENV", tt.env)
 			t.Setenv("PAYMENT_PROVIDERS", tt.providers)

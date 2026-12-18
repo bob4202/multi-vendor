@@ -37,15 +37,15 @@ type adminVendorListItem struct {
 }
 
 type adminVendorBranch struct {
-	ID                     string     `json:"id"`
-	Name                   string     `json:"name"`
-	Host                   string     `json:"host"`
-	IsActive               bool       `json:"is_active"`
-	StorefrontAPIKeyPrefix *string    `json:"storefront_api_key_prefix"`
-	HasStoreDetails        bool       `json:"has_store_details"`
-	LastSyncAt             *time.Time `json:"last_sync_at"`
-	LastSyncStatus         *string    `json:"last_sync_status"`
-	LastSyncError          *string    `json:"last_sync_error"`
+	ID              string     `json:"id"`
+	Name            string     `json:"name"`
+	Host            string     `json:"host"`
+	IsActive        bool       `json:"is_active"`
+	StorefrontURL   *string    `json:"storefront_url"`
+	HasStoreDetails bool       `json:"has_store_details"`
+	LastSyncAt      *time.Time `json:"last_sync_at"`
+	LastSyncStatus  *string    `json:"last_sync_status"`
+	LastSyncError   *string    `json:"last_sync_error"`
 }
 
 type adminVendorUser struct {
@@ -155,11 +155,11 @@ func (s *Server) handleGetVendor(w http.ResponseWriter, r *http.Request) {
 	for _, b := range branches {
 		out.Branches = append(out.Branches, adminVendorBranch{
 			ID: b.ID.String(), Name: b.Name, Host: b.Host, IsActive: b.IsActive,
-			StorefrontAPIKeyPrefix: b.StorefrontApiKeyPrefix,
-			HasStoreDetails:        b.HasStoreDetails,
-			LastSyncAt:             optionalTime(b.LastSyncAt.Time, b.LastSyncAt.Valid),
-			LastSyncStatus:         b.LastSyncStatus,
-			LastSyncError:          b.LastSyncError,
+			StorefrontURL:   b.StorefrontUrl,
+			HasStoreDetails: b.HasStoreDetails,
+			LastSyncAt:      optionalTime(b.LastSyncAt.Time, b.LastSyncAt.Valid),
+			LastSyncStatus:  b.LastSyncStatus,
+			LastSyncError:   b.LastSyncError,
 		})
 	}
 	now := time.Now()

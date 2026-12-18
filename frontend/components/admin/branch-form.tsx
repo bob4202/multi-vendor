@@ -214,7 +214,7 @@ function BranchForm({
           <div className="sm:col-span-2">
             {field(
               "storefront_url",
-              "Storefront URL",
+              "Web address",
               storefrontUrl,
               setStorefrontUrl,
               {
@@ -222,7 +222,7 @@ function BranchForm({
                 inputMode: "url",
                 placeholder: "https://leeds.groceryshop.example",
               },
-              "Where this branch's shop lives. Order emails link here; leave empty for emails without links."
+              "Where customers shop, with no path. One app serves every shop and picks this branch by this address. Order emails link here too. Empty: the shop isn't live."
             )}
           </div>
         </FieldGroup>

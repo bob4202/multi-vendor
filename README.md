@@ -1,6 +1,6 @@
 # Grocery Shop
 
-Online ordering for a multi-branch grocery shop: a storefront per branch, a portal for shop staff and an admin side for running the platform. Products and prices sync from each branch's external inventory system.
+Online ordering for a multi-branch grocery shop: one storefront app for every branch (the web address picks the shop), a portal for shop staff and an admin side for running the platform. Products and prices sync from each branch's external inventory system.
 
 | Part | Stack |
 |---|---|
@@ -20,7 +20,7 @@ make e2e          # browser tests on a throwaway database (stop make dev first)
 make help         # all targets: env, migrate, seed, admin, sqlc, typecheck, ...
 ```
 
-`make setup` creates `backend/.env` and `frontend/.env` from their `.env.example` files. It generates `APP_ENCRYPTION_KEY` and `ADMIN_API_KEY`, and points the local storefront at the demo Stratford branch (`BRANCH_ID`, `STOREFRONT_KEY`). It never overwrites a value you've already set, so it's safe to run again. Use `make env` to do just the `.env` part.
+`make setup` creates `backend/.env` and `frontend/.env` from their `.env.example` files. It generates `APP_ENCRYPTION_KEY`, `ADMIN_API_KEY` and the storefront app's key (`STOREFRONT_API_KEY`, copied to the frontend as `STOREFRONT_KEY`). The demo shops are http://localhost:3000 (Stratford), http://ilford.localhost:3000 and http://leeds.localhost:3000, all from the one `npm run dev`. It never overwrites a value you've already set, so it's safe to run again. Use `make env` to do just the `.env` part.
 
 **CI** (GitHub Actions) runs on every pull request: gofmt, generated sqlc code up to date, `go vet`, build, migrations and `go test -race` against Postgres, and the frontend typecheck. `make test` and `make typecheck` run the same tests locally; `make test` builds a fresh `ecommerce_test` database each run, so dev data is never touched.
 
@@ -28,7 +28,7 @@ make help         # all targets: env, migrate, seed, admin, sqlc, typecheck, ...
 
 **Testing real Stripe payments locally:** set `NGROK_DOMAIN` in `backend/.env` to your free static ngrok domain and add `stripe` to `PAYMENT_PROVIDERS`, then run `make dev-tunnel`. It runs the tunnel so Stripe's Connect webhook can reach you. In the Stripe dashboard, point the Connect webhook at `{your ngrok domain}/v1/webhooks/stripe/connect`. Requests show up at http://127.0.0.1:4040.
 
-`make reset` deletes everything in the local database and seeds it again. It asks you to type the database name (`FORCE=1 make reset` skips that) and refuses any database that isn't on localhost. Branch IDs and keys change on a reset, so it updates `frontend/.env` too; restart `make dev` afterwards.
+`make reset` deletes everything in the local database and seeds it again. It asks you to type the database name (`FORCE=1 make reset` skips that) and refuses any database that isn't on localhost. Restart `make dev` afterwards.
 
 ### Demo logins
 
@@ -55,7 +55,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 
 ## Features
 
-**Storefront** (one deployment per branch)
+**Storefront** (one app for every branch; the web address picks the shop)
 - Home page with the shop's collection and delivery terms up front; About page with hours, contact and delivery areas
 - Shop with categories, search, sorting and a featured row; product pages with gallery, quantity picker and related products
 - Basket per branch, with suggestions and progress towards the delivery minimum and free delivery; checkout for collection or delivery in a one-hour time slot up to 5 days ahead, prices re-checked by the API
@@ -71,14 +71,14 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 - Store details, opening hours and closures; products with inventory sync status and "Sync now"
 
 **Platform admin** (`/admin`)
-- Onboarding wizard: vendor, branch and inventory connection, store details, owner invite, storefront key, first sync
+- Onboarding wizard: vendor, branch and inventory connection, store details, owner invite, web address, first sync
 - Vendors (active / deactivated), branches and people; overview of what needs attention (card payments off, failed syncs, missing setup, stuck invites)
 - Every admin action is recorded with who did it
 
 ## How it fits together
 
 - Each branch's products sync on a schedule from its inventory system (through an `inventory.Provider`) into `products` (shared catalogue) and `branch_products` (per-branch price and availability). Nothing is ever written back.
-- Each storefront deployment is one branch, set by `BRANCH_ID` and `STOREFRONT_KEY`. Only the Next server calls the API, so keys and session tokens never reach the browser.
+- One storefront app serves every branch. It sends the address the customer used (`X-Store-Host`) with its one key, and the API picks the branch whose web address (`storefront_url`) has that host. A new shop goes live with data only, no deploy. Only the Next server calls the API, so the key and session tokens never reach the browser.
 - Orders wait for the shop to accept them (`ORDER_ACCEPT_TIMEOUT_MINUTES`, default 5), then move through picking and ready to completed. Background jobs handle timeouts, unpaid orders, substitutions and no-shows.
 - Emails and push notifications go out from a `notification_outbox` table; payment capture, void and refund calls go through a `payment_jobs` queue. Payment problems (a charge, refund or void that gave up, a Stripe account that disconnected us) and every payment account connected, changed or removed email platform admins and the shop's owners from a `payment_alerts` table.
 

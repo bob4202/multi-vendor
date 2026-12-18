@@ -4,7 +4,8 @@
 export const config = {
   api: {
     baseUrl: process.env.BASE_URL,
-    branchId: process.env.BRANCH_ID,
+    // One key for every store (the API's STOREFRONT_API_KEY); each request
+    // names its store with X-Store-Host.
     storefrontKey: process.env.STOREFRONT_KEY,
   },
 }

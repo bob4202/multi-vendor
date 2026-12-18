@@ -1,11 +1,11 @@
 import type { Product } from "@/components/product/product-card"
 
-// Products are shared across branches but price/availability are per
-// branch, so each branch gets its own cart - otherwise a cart filled on one
-// branch's storefront would carry that branch's prices (or items it doesn't
-// sell) into another's on the same origin.
-export function cartStorageKey(branchId: string) {
-  return `cart:${branchId}`
+// Each store gets its own cart, keyed by its address (one address = one
+// branch): products are shared across branches but price and availability
+// are per branch, so a cart must never carry one store's prices into
+// another's.
+export function cartStorageKey(store: string) {
+  return `cart:${store}`
 }
 
 // The full product is snapshotted into the cart item (not just an id) so the

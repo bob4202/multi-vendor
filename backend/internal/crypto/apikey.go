@@ -10,8 +10,7 @@ import (
 // Token prefixes make each kind of secret visually distinct from the others
 // (and from e.g. inventory system credentials) in logs and admin tooling.
 const (
-	APIKeyPrefix       = "sk_store_" // storefront API key
-	SessionTokenPrefix = "vs_"       // vendor portal session token
+	SessionTokenPrefix = "vs_" // vendor portal session token
 )
 
 // GenerateToken returns prefix followed by 32 random bytes, hex-encoded. The
@@ -25,11 +24,6 @@ func GenerateToken(prefix string) (string, error) {
 	return prefix + hex.EncodeToString(buf), nil
 }
 
-// GenerateAPIKey returns a new random storefront API key.
-func GenerateAPIKey() (string, error) {
-	return GenerateToken(APIKeyPrefix)
-}
-
 // HashAPIKey returns the SHA-256 digest of a plaintext API key, used both to
 // store it and to look it up on incoming requests. Unlike a password, a
 // high-entropy 32-byte token doesn't need a slow/salted hash - a fast digest
@@ -38,14 +32,4 @@ func GenerateAPIKey() (string, error) {
 func HashAPIKey(plaintext string) []byte {
 	sum := sha256.Sum256([]byte(plaintext))
 	return sum[:]
-}
-
-// KeyPrefix returns a short, safe-to-display slice of a plaintext key, so an
-// admin UI can show which key is active without ever re-exposing the secret.
-func KeyPrefix(plaintext string) string {
-	const n = 16
-	if len(plaintext) <= n {
-		return plaintext
-	}
-	return plaintext[:n]
 }

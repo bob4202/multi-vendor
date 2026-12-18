@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"ecommerce/backend/internal/crypto"
 	"ecommerce/backend/internal/db"
 	"ecommerce/backend/internal/portal"
 )
@@ -21,9 +20,16 @@ func isForeignKeyViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
-func isUniqueViolation(err error) bool {
+// branchUniqueIssue says which unique rule a branch save broke, as a form error.
+func branchUniqueIssue(err error) (portal.Issue, bool) {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+		return portal.Issue{}, false
+	}
+	if pgErr.ConstraintName == "branches_storefront_host_key" {
+		return portal.Issue{Field: "storefront_url", Message: "Another branch already uses this web address"}, true
+	}
+	return portal.Issue{Field: "host", Message: "Another branch already uses this host in the same inventory system"}, true
 }
 
 // branchResponse never includes the API key - or the storefront key hash,
@@ -38,7 +44,6 @@ type branchResponse struct {
 	IsActive                        bool     `json:"is_active"`
 	AllowedSecondaryDepartmentUUIDs []string `json:"allowed_secondary_department_uuids"`
 	AllowedProductRefs              []string `json:"allowed_product_refs"`
-	StorefrontAPIKeyPrefix          *string  `json:"storefront_api_key_prefix"`
 	VendorID                        string   `json:"vendor_id"`
 	StorefrontURL                   *string  `json:"storefront_url"`
 }
@@ -61,7 +66,6 @@ func toBranchResponse(b db.Branch) branchResponse {
 		IsActive:                        b.IsActive,
 		AllowedSecondaryDepartmentUUIDs: deptUUIDs,
 		AllowedProductRefs:              refs,
-		StorefrontAPIKeyPrefix:          b.StorefrontApiKeyPrefix,
 		VendorID:                        b.VendorID.String(),
 		StorefrontURL:                   b.StorefrontUrl,
 	}
@@ -95,9 +99,12 @@ func normalizeStorefrontURL(raw string) (*string, error) {
 		return nil, nil
 	}
 	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return nil, errors.New("storefront_url must be an http(s) URL, e.g. https://shop.example.com")
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return nil, errors.New("storefront_url must be a web address with no path, e.g. https://shop.example.com")
 	}
+	// The host also picks the branch for the storefront app (storefront_host).
+	v = u.Scheme + "://" + strings.ToLower(u.Host)
 	return &v, nil
 }
 
@@ -194,8 +201,8 @@ func (s *Server) handleCreateBranch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "vendor not found")
 		return
 	}
-	if isUniqueViolation(err) {
-		writeIssues(w, "host already used", []portal.Issue{{Field: "host", Message: "Another branch already uses this host in the same inventory system"}})
+	if issue, ok := branchUniqueIssue(err); ok {
+		writeIssues(w, issue.Message, []portal.Issue{issue})
 		return
 	}
 	if err != nil {
@@ -292,8 +299,8 @@ func (s *Server) handleUpdateBranch(w http.ResponseWriter, r *http.Request) {
 		StorefrontUrl:                   storefrontURL,
 		InventoryProvider:               provider,
 	})
-	if isUniqueViolation(err) {
-		writeIssues(w, "host already used", []portal.Issue{{Field: "host", Message: "Another branch already uses this host in the same inventory system"}})
+	if issue, ok := branchUniqueIssue(err); ok {
+		writeIssues(w, issue.Message, []portal.Issue{issue})
 		return
 	}
 	// Moving a branch to another vendor fails while that vendor's staff are
@@ -341,61 +348,6 @@ func (s *Server) handleSyncState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, states)
-}
-
-// handleRotateStorefrontKey issues a new storefront API key for a branch,
-// replacing any existing one. The plaintext key is returned exactly once -
-// only its hash is persisted, so it can never be recovered after this
-// response.
-func (s *Server) handleRotateStorefrontKey(w http.ResponseWriter, r *http.Request) {
-	id, err := branchIDFromRequest(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid branch id")
-		return
-	}
-	branch, err := s.queries.GetBranch(r.Context(), id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "branch not found")
-		return
-	}
-
-	plaintext, err := crypto.GenerateAPIKey()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate api key")
-		return
-	}
-	hash := crypto.HashAPIKey(plaintext)
-	prefix := crypto.KeyPrefix(plaintext)
-
-	if _, err := s.queries.SetBranchStorefrontKey(r.Context(), db.SetBranchStorefrontKeyParams{
-		ID:                     id,
-		StorefrontApiKeyHash:   hash,
-		StorefrontApiKeyPrefix: &prefix,
-	}); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	s.audit(r, "branch.storefront_key_issued", "branch", id.String(), fmt.Sprintf("Issued a new storefront key for %s", branch.Name))
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"api_key": plaintext,
-		"prefix":  prefix,
-		"note":    "this key is shown once and cannot be retrieved again - store it now",
-	})
-}
-
-func (s *Server) handleRevokeStorefrontKey(w http.ResponseWriter, r *http.Request) {
-	id, err := branchIDFromRequest(r)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid branch id")
-		return
-	}
-	if err := s.queries.RevokeBranchStorefrontKey(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.audit(r, "branch.storefront_key_revoked", "branch", id.String(), "Revoked the storefront key")
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleAdminListBranchProducts additionally accepts include_unavailable,

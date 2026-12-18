@@ -11,7 +11,6 @@ import {
   BranchStep,
   StoreDetailsStep,
 } from "@/components/admin/setup-wizard-steps"
-import { StorefrontKeyPanel } from "@/components/admin/storefront-key-panel"
 import { SyncStatus } from "@/components/admin/sync-status"
 import { SyncButton } from "@/components/portal/sync-button"
 import { Button } from "@/components/ui/button"
@@ -19,7 +18,6 @@ import { Section } from "@/components/portal/section"
 import { Separator } from "@/components/ui/separator"
 import { triggerBranchSyncAction } from "@/lib/admin/actions"
 import { adminAPI } from "@/lib/admin/api"
-import { config } from "@/lib/config"
 
 export const metadata: Metadata = { title: "Set up vendor" }
 
@@ -76,8 +74,7 @@ export default async function VendorSetupPage({ params, searchParams }: Props) {
     !!branch,
     !!branch?.has_store_details,
     vendor.users.some((u) => u.role === "owner"),
-    !!branch?.storefront_api_key_prefix &&
-      branch.last_sync_status === "success",
+    !!branch?.storefront_url && branch.last_sync_status === "success",
   ]
   const firstOpen = done.findIndex((d) => !d)
   const requested = Number(query.step)
@@ -191,12 +188,32 @@ export default async function VendorSetupPage({ params, searchParams }: Props) {
           {step === 4 && branch && (
             <div className="flex flex-col gap-6">
               <section className="flex flex-col gap-2">
-                <h3 className="font-medium">1. Storefront key</h3>
-                <StorefrontKeyPanel
-                  branchId={branch.id}
-                  keyPrefix={branch.storefront_api_key_prefix}
-                  apiBaseUrl={config.api.baseUrl ?? ""}
-                />
+                <h3 className="font-medium">1. Web address</h3>
+                {branch.storefront_url ? (
+                  <p className="text-sm">
+                    Customers shop at{" "}
+                    <a
+                      href={branch.storefront_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      {branch.storefront_url}
+                    </a>
+                    . It works once that address points at the shop app; no
+                    deploy needed.
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No web address yet, so the shop can&apos;t go live.{" "}
+                    <Link
+                      href={withBranch(branch.id, 1)}
+                      className="font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      Add it in the Branch step
+                    </Link>
+                  </p>
+                )}
               </section>
               <Separator />
               <section className="flex flex-col gap-3">

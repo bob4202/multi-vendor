@@ -179,7 +179,7 @@ func TestAdminOnboardingFlow(t *testing.T) {
 			kinds[item["kind"].(string)] = true
 		}
 	}
-	for _, k := range []string{platform.KindNoStoreDetails, platform.KindNoStorefrontKey, platform.KindNeverSynced} {
+	for _, k := range []string{platform.KindNoStoreDetails, platform.KindNoStorefrontURL, platform.KindNeverSynced} {
 		if !kinds[k] {
 			t.Errorf("overview should flag new branch with %s, got %v", k, kinds)
 		}
