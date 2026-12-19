@@ -46,9 +46,9 @@ func TestProductPrices(t *testing.T) {
 		online *int64
 	}{{"A", nil}, {"B", ptr(int64(180))}} {
 		if _, err := pool.Exec(ctx, `
-			WITH p AS (INSERT INTO products (name) VALUES ($2) RETURNING id)
+			WITH p AS (INSERT INTO products (vendor_id, name) VALUES ($4, $2) RETURNING id)
 			INSERT INTO branch_products (branch_id, product_id, source, shop_price, online_price)
-			SELECT $1, p.id, 'manual', 150, $3 FROM p`, branch.ID, p.name, p.online); err != nil {
+			SELECT $1, p.id, 'manual', 150, $3 FROM p`, branch.ID, p.name, p.online, vendor.ID); err != nil {
 			t.Fatal(err)
 		}
 	}

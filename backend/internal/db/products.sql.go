@@ -55,24 +55,26 @@ func (q *Queries) CountBranchProducts(ctx context.Context, arg CountBranchProduc
 }
 
 const createProductWithoutPLU = `-- name: CreateProductWithoutPLU :one
-INSERT INTO products (plu, name, sku, barcode, category_id)
-    VALUES (NULL, $1, $2, $3,
-        (SELECT id FROM categories WHERE source_ref = $4::text))
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+    VALUES ($1, NULL, $2, $3, $4,
+        (SELECT id FROM categories WHERE source_ref = $5::text))
 RETURNING
     id
 `
 
 type CreateProductWithoutPLUParams struct {
-	Name        *string `json:"name"`
-	Sku         *string `json:"sku"`
-	Barcode     *string `json:"barcode"`
-	CategoryRef *string `json:"category_ref"`
+	VendorID    uuid.UUID `json:"vendor_id"`
+	Name        *string   `json:"name"`
+	Sku         *string   `json:"sku"`
+	Barcode     *string   `json:"barcode"`
+	CategoryRef *string   `json:"category_ref"`
 }
 
 // Used when the source record has no PLU, so it can't be matched to an
 // existing product; each such record gets its own catalog row.
 func (q *Queries) CreateProductWithoutPLU(ctx context.Context, arg CreateProductWithoutPLUParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createProductWithoutPLU,
+		arg.VendorID,
 		arg.Name,
 		arg.Sku,
 		arg.Barcode,
@@ -430,10 +432,10 @@ func (q *Queries) UpdateProductDescriptive(ctx context.Context, arg UpdateProduc
 }
 
 const upsertProductByPLU = `-- name: UpsertProductByPLU :one
-INSERT INTO products (plu, name, sku, barcode, category_id)
-    VALUES ($1, $2, $3, $4,
-        (SELECT id FROM categories WHERE source_ref = $5::text))
-ON CONFLICT (plu)
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+    VALUES ($1, $2, $3, $4, $5,
+        (SELECT id FROM categories WHERE source_ref = $6::text))
+ON CONFLICT (vendor_id, plu)
     DO UPDATE SET
         name = EXCLUDED.name,
         sku = EXCLUDED.sku,
@@ -445,19 +447,22 @@ ON CONFLICT (plu)
 `
 
 type UpsertProductByPLUParams struct {
-	Plu         *string `json:"plu"`
-	Name        *string `json:"name"`
-	Sku         *string `json:"sku"`
-	Barcode     *string `json:"barcode"`
-	CategoryRef *string `json:"category_ref"`
+	VendorID    uuid.UUID `json:"vendor_id"`
+	Plu         *string   `json:"plu"`
+	Name        *string   `json:"name"`
+	Sku         *string   `json:"sku"`
+	Barcode     *string   `json:"barcode"`
+	CategoryRef *string   `json:"category_ref"`
 }
 
-// Finds-or-creates the canonical product for a PLU, refreshing its
-// descriptive fields from whichever branch synced most recently.
+// Finds-or-creates the vendor's product for a PLU (products_vendor_plu_key),
+// refreshing its descriptive fields from whichever of the vendor's branches
+// synced most recently. Other vendors' catalogues are never touched.
 // category_ref is the source's category id; it is linked to our category
 // via categories_source_ref_idx (EnsureCategories creates it first).
 func (q *Queries) UpsertProductByPLU(ctx context.Context, arg UpsertProductByPLUParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertProductByPLU,
+		arg.VendorID,
 		arg.Plu,
 		arg.Name,
 		arg.Sku,

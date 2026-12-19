@@ -3,8 +3,10 @@ package sync
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ecommerce/backend/internal/db"
@@ -12,7 +14,7 @@ import (
 
 // TestCrossBranchProductDedup verifies the behavior the product model was
 // specifically redesigned for: two branches selling the same physical
-// product (matched by PLU) collapse into one catalog row with branch-
+// product (matched by PLU) of one vendor collapse into one catalog row with branch-
 // specific pricing, while a product with no PLU never merges with anything
 // and re-syncing it doesn't create duplicate catalog rows.
 func TestCrossBranchProductDedup(t *testing.T) {
@@ -109,5 +111,33 @@ func TestCrossBranchProductDedup(t *testing.T) {
 	}
 	if noPLUProductCount != 1 {
 		t.Errorf("expected re-syncing a no-PLU record to update the same row, not create a duplicate; got %d rows", noPLUProductCount)
+	}
+
+	// Another vendor with the same PLU gets its own product, and its sync
+	// never renames the first vendor's product.
+	other, err := q.CreateVendor(ctx, db.CreateVendorParams{Slug: "dedup-other-" + strings.ToLower(uuid.NewString()[:8]), Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	branchC, err := q.CreateBranch(ctx, db.CreateBranchParams{
+		Name: "Other Branch", Host: "test-branch-c-" + t.Name(), ApiUsername: "c", ApiKeyCipher: []byte("x"), IsActive: true, VendorID: other.ID, InventoryProvider: "fake",
+		AllowedSecondaryDepartmentUuids: []string{}, AllowedProductRefs: []string{"c1"},
+	})
+	if err != nil {
+		t.Fatalf("create branch C: %v", err)
+	}
+	rawC1 := []byte(`{"uuid":"c1","plu":"1001","name":"Other Shop Chicken","price1":700,"can_be_sold":true,"deleted":false,"last_modified":"2026-01-01T12:00:00Z"}`)
+	if _, _, err := upsertRawProduct(ctx, q, branchC, rawC1); err != nil {
+		t.Fatalf("upsert C1: %v", err)
+	}
+	var vendors int
+	var nameA string
+	if err := pool.QueryRow(ctx, `
+		SELECT count(DISTINCT vendor_id), max(name) FILTER (WHERE vendor_id = $1)
+		FROM products WHERE plu = '1001'`, vendorID).Scan(&vendors, &nameA); err != nil {
+		t.Fatal(err)
+	}
+	if vendors != 2 || nameA != "Chicken Breast 1kg" {
+		t.Errorf("PLU 1001: %d vendors, first vendor's name %q; want 2 and \"Chicken Breast 1kg\"", vendors, nameA)
 	}
 }

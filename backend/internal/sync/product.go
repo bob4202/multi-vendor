@@ -92,7 +92,7 @@ func upsertProduct(ctx context.Context, q *db.Queries, branch db.Branch, p inven
 
 // resolveProductID finds or creates the canonical catalog row for a
 // branch's product record. When a PLU is present it's the dedup key across
-// branches (INSERT ... ON CONFLICT handles both create and merge in one
+// the vendor's branches (INSERT ... ON CONFLICT handles both create and merge in one
 // statement). Without a PLU there's nothing to merge on, so we fall back to
 // whatever product row this branch's external_id was already linked to
 // (updating its descriptive fields), or create a fresh row the first time
@@ -100,6 +100,7 @@ func upsertProduct(ctx context.Context, q *db.Queries, branch db.Branch, p inven
 func resolveProductID(ctx context.Context, q *db.Queries, branch db.Branch, p inventory.Product) (uuid.UUID, error) {
 	if p.PLU != nil && *p.PLU != "" {
 		return q.UpsertProductByPLU(ctx, db.UpsertProductByPLUParams{
+			VendorID:    branch.VendorID,
 			Plu:         p.PLU,
 			Name:        p.Name,
 			Sku:         p.SKU,
@@ -127,6 +128,7 @@ func resolveProductID(ctx context.Context, q *db.Queries, branch db.Branch, p in
 	}
 
 	return q.CreateProductWithoutPLU(ctx, db.CreateProductWithoutPLUParams{
+		VendorID:    branch.VendorID,
 		Name:        p.Name,
 		Sku:         p.SKU,
 		Barcode:     p.Barcode,

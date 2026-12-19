@@ -378,6 +378,7 @@ type Product struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 	CategoryID pgtype.UUID        `json:"category_id"`
+	VendorID   uuid.UUID          `json:"vendor_id"`
 }
 
 type ProductContent struct {
@@ -386,6 +387,17 @@ type ProductContent struct {
 	ImageUrls   []string           `json:"image_urls"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ProductCopy struct {
+	OldID    uuid.UUID `json:"old_id"`
+	VendorID uuid.UUID `json:"vendor_id"`
+	NewID    uuid.UUID `json:"new_id"`
+}
+
+type ProductVendor struct {
+	ProductID uuid.UUID `json:"product_id"`
+	VendorID  uuid.UUID `json:"vendor_id"`
 }
 
 type PushSubscription struct {

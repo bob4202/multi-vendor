@@ -384,6 +384,33 @@ An order can be refunded more than once, up to what was captured. Each request a
 
 Contracts the frontend needs for the next round of UI work. Nothing below exists in the API yet; the frontend works without them today.
 
+### Add a product by hand (MV-73)
+
+Each vendor has its own private catalogue (`products.vendor_id`, migration `0026`). Staff add a product to one of their branches.
+
+```
+POST /v1/vendor/branches/{id}/products
+{
+  "name": "Grandma's Pie",        // required, 1-200 characters after trimming
+  "category_id": "uuid" | null,   // must be an existing category
+  "plu": "1234" | null,
+  "sku": "PIE-01" | null,
+  "barcode": "5000112000017" | null,
+  "shop_price": 350 | null,       // pence, >= 0
+  "online_price": 399 | null,     // pence, >= 0; null = customers pay shop_price
+  "cost_price": 200 | null,       // pence, >= 0
+  "sold_by": "item" | "weight",   // default "item"
+  "available": true               // default true
+}
+```
+- **201:** the product, in the portal product shape (with `shop_price` and `online_price`).
+- **Find first, then create:** if the vendor's own catalogue already has a product with this barcode or PLU, the branch is linked to it; otherwise a new product is created for the vendor. Other vendors' products are never found or changed.
+- The branch row is saved with `source = 'manual'`, no `external_id`, no `raw`. Product and branch row are saved in one transaction.
+- `vendor_id` comes from the session, never from the body. Unknown fields in the body are ignored.
+- At least one of `shop_price` or `online_price` is required, so customers always have a price.
+- **400** bad JSON. **422** `{ "error", "field" }` for a missing name, a negative price, an unknown `sold_by` or `category_id`. **409** the branch already sells this product. **403** the role can't edit products (owner and manager can; staff can't). **404** the branch isn't the user's.
+- A double tap or a network retry must not create two products.
+
 ### Product size and weight
 
 Shoppers can't see how much they're buying. Add to every product response (`/v1/store/products`, `/v1/store/products/{id}`, and the vendor and admin product lists):

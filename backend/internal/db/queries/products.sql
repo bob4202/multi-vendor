@@ -1,12 +1,13 @@
 -- name: UpsertProductByPLU :one
--- Finds-or-creates the canonical product for a PLU, refreshing its
--- descriptive fields from whichever branch synced most recently.
+-- Finds-or-creates the vendor's product for a PLU (products_vendor_plu_key),
+-- refreshing its descriptive fields from whichever of the vendor's branches
+-- synced most recently. Other vendors' catalogues are never touched.
 -- category_ref is the source's category id; it is linked to our category
 -- via categories_source_ref_idx (EnsureCategories creates it first).
-INSERT INTO products (plu, name, sku, barcode, category_id)
-    VALUES (@plu, @name, @sku, @barcode,
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+    VALUES (@vendor_id, @plu, @name, @sku, @barcode,
         (SELECT id FROM categories WHERE source_ref = sqlc.narg(category_ref)::text))
-ON CONFLICT (plu)
+ON CONFLICT (vendor_id, plu)
     DO UPDATE SET
         name = EXCLUDED.name,
         sku = EXCLUDED.sku,
@@ -19,8 +20,8 @@ ON CONFLICT (plu)
 -- name: CreateProductWithoutPLU :one
 -- Used when the source record has no PLU, so it can't be matched to an
 -- existing product; each such record gets its own catalog row.
-INSERT INTO products (plu, name, sku, barcode, category_id)
-    VALUES (NULL, @name, @sku, @barcode,
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+    VALUES (@vendor_id, NULL, @name, @sku, @barcode,
         (SELECT id FROM categories WHERE source_ref = sqlc.narg(category_ref)::text))
 RETURNING
     id;
