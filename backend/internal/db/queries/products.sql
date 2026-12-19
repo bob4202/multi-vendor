@@ -67,6 +67,8 @@ SELECT
     products.category_id,
     categories.name AS category_name,
     COALESCE(branch_products.online_price, branch_products.shop_price) AS price,
+    branch_products.shop_price,
+    branch_products.online_price,
     branch_products.available,
     branch_products.sold_by,
     branch_products.deleted,

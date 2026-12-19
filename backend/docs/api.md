@@ -180,6 +180,8 @@ GET|POST /v1/vendor/branches/{id}/closures              DELETE /v1/vendor/branch
 GET  /v1/vendor/branches/{id}/products | categories | sync-state      POST /v1/vendor/branches/{id}/sync
 ```
 
+- Portal product listings (vendor and admin) also send `shop_price` (the price in the shop, from the source) and `online_price` (ours; `null` = customers pay the shop price). `price` is always what customers pay. The storefront only gets `price`.
+
 **Order lifecycle** (`internal/portal/orders.go`; the API sends `next_statuses`, so the UI never hard-codes it):
 
 ```

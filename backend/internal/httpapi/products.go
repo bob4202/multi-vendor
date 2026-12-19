@@ -20,18 +20,22 @@ const (
 // productResponse is the shape returned for one product, used by both the
 // admin and storefront routes - only the auth/filtering around it differs.
 type productResponse struct {
-	ID           string   `json:"id"`
-	Plu          *string  `json:"plu"`
-	Name         *string  `json:"name"`
-	Barcode      *string  `json:"barcode"`
-	CategoryID   *string  `json:"category_id"`
-	CategoryName *string  `json:"category_name"`
-	Price        *int64   `json:"price"`
-	Description  *string  `json:"description"`
-	ImageURLs    []string `json:"image_urls"`
-	IsUpsell     bool     `json:"is_upsell"`
-	CanBeSold    *bool    `json:"can_be_sold"`
-	Deleted      bool     `json:"deleted"`
+	ID           string  `json:"id"`
+	Plu          *string `json:"plu"`
+	Name         *string `json:"name"`
+	Barcode      *string `json:"barcode"`
+	CategoryID   *string `json:"category_id"`
+	CategoryName *string `json:"category_name"`
+	Price        *int64  `json:"price"` // what customers pay
+	// Portal listings only: the price in the shop, and our online price
+	// (null = customers pay the shop price).
+	ShopPrice   *int64   `json:"shop_price,omitempty"`
+	OnlinePrice *int64   `json:"online_price,omitempty"`
+	Description *string  `json:"description"`
+	ImageURLs   []string `json:"image_urls"`
+	IsUpsell    bool     `json:"is_upsell"`
+	CanBeSold   *bool    `json:"can_be_sold"`
+	Deleted     bool     `json:"deleted"`
 }
 
 type paginatedProductsResponse struct {
@@ -165,10 +169,15 @@ func (s *Server) listBranchProducts(ctx context.Context, branchID uuid.UUID, pro
 
 	data := make([]productResponse, 0, len(rows))
 	for _, row := range rows {
-		data = append(data, toProductResponse(
+		p := toProductResponse(
 			row.ID, row.Plu, row.Name, row.Barcode, row.CategoryID, row.CategoryName,
 			row.Price, row.Description, row.ImageUrls, row.IsUpsell, row.Available, row.Deleted,
-		))
+		)
+		// includeUnavailable is the portal path; customers only see price.
+		if includeUnavailable {
+			p.ShopPrice, p.OnlinePrice = row.ShopPrice, row.OnlinePrice
+		}
+		data = append(data, p)
 	}
 
 	totalPages := int(total) / productQuery.PageSize

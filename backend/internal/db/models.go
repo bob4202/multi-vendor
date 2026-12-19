@@ -91,8 +91,8 @@ type BranchProduct struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	Source             string             `json:"source"`
-	OnlinePrice        *int64             `json:"online_price"`
 	SoldBy             string             `json:"sold_by"`
+	OnlinePrice        *int64             `json:"online_price"`
 }
 
 type BranchProductContent struct {

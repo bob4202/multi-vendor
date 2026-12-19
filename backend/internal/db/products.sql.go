@@ -186,6 +186,8 @@ SELECT
     products.category_id,
     categories.name AS category_name,
     COALESCE(branch_products.online_price, branch_products.shop_price) AS price,
+    branch_products.shop_price,
+    branch_products.online_price,
     branch_products.available,
     branch_products.sold_by,
     branch_products.deleted,
@@ -242,6 +244,8 @@ type ListBranchProductsRow struct {
 	CategoryID   pgtype.UUID `json:"category_id"`
 	CategoryName *string     `json:"category_name"`
 	Price        *int64      `json:"price"`
+	ShopPrice    *int64      `json:"shop_price"`
+	OnlinePrice  *int64      `json:"online_price"`
 	Available    bool        `json:"available"`
 	SoldBy       string      `json:"sold_by"`
 	Deleted      bool        `json:"deleted"`
@@ -283,6 +287,8 @@ func (q *Queries) ListBranchProducts(ctx context.Context, arg ListBranchProducts
 			&i.CategoryID,
 			&i.CategoryName,
 			&i.Price,
+			&i.ShopPrice,
+			&i.OnlinePrice,
 			&i.Available,
 			&i.SoldBy,
 			&i.Deleted,
