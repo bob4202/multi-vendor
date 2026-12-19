@@ -52,9 +52,9 @@ func TestEngineSyncsThroughProvider(t *testing.T) {
 
 	source := &fake.Provider{
 		ProductList: []inventory.Product{
-			{ExternalID: "e1-" + suffix, PLU: str("9" + suffix), Name: str("Apples"), SecondaryDepartmentID: str("dept-fruit"),
-				Prices: [10]*int64{&price}, LastModified: changed},
-			{ExternalID: "e2-" + suffix, Name: str("Shampoo"), SecondaryDepartmentID: str("dept-other"), LastModified: changed},
+			{ExternalID: "e1-" + suffix, PLU: str("9" + suffix), Name: str("Apples"), CategoryRef: str("dept-fruit"),
+				Price: &price, LastModified: changed},
+			{ExternalID: "e2-" + suffix, Name: str("Shampoo"), CategoryRef: str("dept-other"), LastModified: changed},
 		},
 		CustomerList: []inventory.Customer{
 			{ExternalID: "c1-" + suffix, Name: str("Ann"), Email: str("ann@example.com"), LastModified: changed},
@@ -77,6 +77,24 @@ func TestEngineSyncsThroughProvider(t *testing.T) {
 	}
 	assertBranchProductExists(t, pool, branch.ID, "e1-"+suffix, true)
 	assertBranchProductExists(t, pool, branch.ID, "e2-"+suffix, false) // filtered out
+
+	// Mapped into our fields: the source is the connector, the system's
+	// category became one of ours, price1 is our price.
+	var src, categoryRef string
+	var gotPrice int64
+	var available bool
+	if err := pool.QueryRow(ctx, `
+		SELECT bp.source, c.source_ref, bp.price, bp.available
+		FROM branch_products bp
+		JOIN products p ON p.id = bp.product_id
+		JOIN categories c ON c.id = p.category_id
+		WHERE bp.branch_id = $1 AND bp.external_id = $2`, branch.ID, "e1-"+suffix,
+	).Scan(&src, &categoryRef, &gotPrice, &available); err != nil {
+		t.Fatalf("read mapped product: %v", err)
+	}
+	if src != "testsource" || categoryRef != "dept-fruit" || gotPrice != price || available {
+		t.Errorf("mapped = (%s, %s, %d, %v), want (testsource, dept-fruit, %d, false)", src, categoryRef, gotPrice, available, price)
+	}
 
 	state, err := q.GetSyncState(ctx, db.GetSyncStateParams{BranchID: branch.ID, Resource: resourceProduct})
 	if err != nil {

@@ -77,36 +77,21 @@ type BranchOpeningHour struct {
 }
 
 type BranchProduct struct {
-	ID                     uuid.UUID          `json:"id"`
-	BranchID               uuid.UUID          `json:"branch_id"`
-	ProductID              uuid.UUID          `json:"product_id"`
-	ExternalID             string             `json:"external_id"`
-	SupplierUuid           *string            `json:"supplier_uuid"`
-	Price1                 *int64             `json:"price1"`
-	Price2                 *int64             `json:"price2"`
-	Price3                 *int64             `json:"price3"`
-	Price4                 *int64             `json:"price4"`
-	Price5                 *int64             `json:"price5"`
-	Price6                 *int64             `json:"price6"`
-	Price7                 *int64             `json:"price7"`
-	Price8                 *int64             `json:"price8"`
-	Price9                 *int64             `json:"price9"`
-	Price10                *int64             `json:"price10"`
-	CostPrice              *int64             `json:"cost_price"`
-	MinimumStock           *int32             `json:"minimum_stock"`
-	MaximumStock           *int32             `json:"maximum_stock"`
-	CanBeSold              *bool              `json:"can_be_sold"`
-	CanBeSoldSpecialOrders *bool              `json:"can_be_sold_special_orders"`
-	CanBeSupplied          *bool              `json:"can_be_supplied"`
-	CanBeProduced          *bool              `json:"can_be_produced"`
-	TrackStock             *bool              `json:"track_stock"`
-	TrackAvailability      *bool              `json:"track_availability"`
-	Deleted                bool               `json:"deleted"`
-	SourceLastModified     pgtype.Timestamptz `json:"source_last_modified"`
-	Raw                    []byte             `json:"raw"`
-	SyncedAt               pgtype.Timestamptz `json:"synced_at"`
-	CreatedAt              pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	ID                 uuid.UUID          `json:"id"`
+	BranchID           uuid.UUID          `json:"branch_id"`
+	ProductID          uuid.UUID          `json:"product_id"`
+	ExternalID         *string            `json:"external_id"`
+	Price              *int64             `json:"price"`
+	CostPrice          *int64             `json:"cost_price"`
+	Available          bool               `json:"available"`
+	Deleted            bool               `json:"deleted"`
+	SourceLastModified pgtype.Timestamptz `json:"source_last_modified"`
+	Raw                []byte             `json:"raw"`
+	SyncedAt           pgtype.Timestamptz `json:"synced_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	Source             string             `json:"source"`
+	SoldBy             string             `json:"sold_by"`
 }
 
 type BranchProductContent struct {
@@ -120,11 +105,12 @@ type BranchProductContent struct {
 }
 
 type Category struct {
-	DepartmentUuid string             `json:"department_uuid"`
-	Name           string             `json:"name"`
-	SortOrder      int32              `json:"sort_order"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	SourceRef *string            `json:"source_ref"`
+	Name      string             `json:"name"`
+	SortOrder int32              `json:"sort_order"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID        uuid.UUID          `json:"id"`
 }
 
 type Customer struct {
@@ -383,19 +369,14 @@ type PlatformAdminSession struct {
 }
 
 type Product struct {
-	ID                      uuid.UUID          `json:"id"`
-	Plu                     *string            `json:"plu"`
-	Name                    *string            `json:"name"`
-	ProductCode             *string            `json:"product_code"`
-	Barcode                 *string            `json:"barcode"`
-	DepartmentUuid          *string            `json:"department_uuid"`
-	SecondaryDepartmentUuid *string            `json:"secondary_department_uuid"`
-	ProductTypeUuid         *string            `json:"product_type_uuid"`
-	VatRateUuid             *string            `json:"vat_rate_uuid"`
-	PricebaseUuid           *string            `json:"pricebase_uuid"`
-	OpenPriced              *bool              `json:"open_priced"`
-	CreatedAt               pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	ID         uuid.UUID          `json:"id"`
+	Plu        *string            `json:"plu"`
+	Name       *string            `json:"name"`
+	Sku        *string            `json:"sku"`
+	Barcode    *string            `json:"barcode"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	CategoryID pgtype.UUID        `json:"category_id"`
 }
 
 type ProductContent struct {

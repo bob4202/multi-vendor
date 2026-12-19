@@ -11,23 +11,28 @@ import (
 	"github.com/google/uuid"
 )
 
+const ensureCategories = `-- name: EnsureCategories :exec
+INSERT INTO categories (source_ref, name)
+SELECT DISTINCT ref, ref FROM unnest($1::text[]) AS ref
+ON CONFLICT (source_ref) DO NOTHING
+`
+
+// One call per sync page: makes sure every source department has a
+// category. A new one is named after its ref until an admin renames it.
+func (q *Queries) EnsureCategories(ctx context.Context, refs []string) error {
+	_, err := q.db.Exec(ctx, ensureCategories, refs)
+	return err
+}
+
 const listBranchCategories = `-- name: ListBranchCategories :many
-SELECT department_uuid, name, sort_order
-FROM (
-    SELECT DISTINCT ON (products.secondary_department_uuid)
-        products.secondary_department_uuid AS department_uuid,
-        categories.name,
-        COALESCE(categories.sort_order, 0) AS sort_order
-    FROM branch_products
-    JOIN products ON products.id = branch_products.product_id
-    LEFT JOIN categories ON categories.department_uuid = products.secondary_department_uuid
-    WHERE branch_products.branch_id = $1
-      AND products.secondary_department_uuid IS NOT NULL
-      AND ($2::boolean
-           OR (branch_products.deleted = false AND branch_products.can_be_sold IS TRUE))
-    ORDER BY products.secondary_department_uuid
-) branch_categories
-ORDER BY sort_order, name
+SELECT DISTINCT categories.id, categories.name, categories.sort_order
+FROM branch_products
+JOIN products ON products.id = branch_products.product_id
+JOIN categories ON categories.id = products.category_id
+WHERE branch_products.branch_id = $1
+  AND ($2::boolean
+       OR (branch_products.deleted = false AND branch_products.available))
+ORDER BY categories.sort_order, categories.name
 `
 
 type ListBranchCategoriesParams struct {
@@ -36,16 +41,14 @@ type ListBranchCategoriesParams struct {
 }
 
 type ListBranchCategoriesRow struct {
-	DepartmentUuid *string `json:"department_uuid"`
-	Name           *string `json:"name"`
-	SortOrder      int32   `json:"sort_order"`
+	ID        uuid.UUID `json:"id"`
+	Name      string    `json:"name"`
+	SortOrder int32     `json:"sort_order"`
 }
 
 // Categories actually in use by one branch's products - not every category
 // that exists, just the ones this branch currently sells (unless
-// include_unavailable is set, e.g. for admin visibility). DISTINCT ON needs
-// its own ORDER BY, so dedup happens in the subquery and the final sort by
-// sort_order/name happens outside it.
+// include_unavailable is set, e.g. for admin visibility).
 func (q *Queries) ListBranchCategories(ctx context.Context, arg ListBranchCategoriesParams) ([]ListBranchCategoriesRow, error) {
 	rows, err := q.db.Query(ctx, listBranchCategories, arg.BranchID, arg.IncludeUnavailable)
 	if err != nil {
@@ -55,7 +58,7 @@ func (q *Queries) ListBranchCategories(ctx context.Context, arg ListBranchCatego
 	var items []ListBranchCategoriesRow
 	for rows.Next() {
 		var i ListBranchCategoriesRow
-		if err := rows.Scan(&i.DepartmentUuid, &i.Name, &i.SortOrder); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.SortOrder); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -67,7 +70,7 @@ func (q *Queries) ListBranchCategories(ctx context.Context, arg ListBranchCatego
 }
 
 const listCategories = `-- name: ListCategories :many
-SELECT department_uuid, name, sort_order, created_at, updated_at FROM categories ORDER BY sort_order, name
+SELECT source_ref, name, sort_order, created_at, updated_at, id FROM categories ORDER BY sort_order, name
 `
 
 func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
@@ -80,11 +83,12 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 	for rows.Next() {
 		var i Category
 		if err := rows.Scan(
-			&i.DepartmentUuid,
+			&i.SourceRef,
 			&i.Name,
 			&i.SortOrder,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ID,
 		); err != nil {
 			return nil, err
 		}
@@ -97,30 +101,32 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 }
 
 const upsertCategory = `-- name: UpsertCategory :one
-INSERT INTO categories (department_uuid, name, sort_order)
+INSERT INTO categories (source_ref, name, sort_order)
 VALUES ($1, $2, $3)
-ON CONFLICT (department_uuid) DO UPDATE SET
+ON CONFLICT (source_ref) DO UPDATE SET
     name = EXCLUDED.name,
     sort_order = EXCLUDED.sort_order,
     updated_at = now()
-RETURNING department_uuid, name, sort_order, created_at, updated_at
+RETURNING source_ref, name, sort_order, created_at, updated_at, id
 `
 
 type UpsertCategoryParams struct {
-	DepartmentUuid string `json:"department_uuid"`
-	Name           string `json:"name"`
-	SortOrder      int32  `json:"sort_order"`
+	SourceRef *string `json:"source_ref"`
+	Name      string  `json:"name"`
+	SortOrder int32   `json:"sort_order"`
 }
 
+// Names the category a source's department maps to.
 func (q *Queries) UpsertCategory(ctx context.Context, arg UpsertCategoryParams) (Category, error) {
-	row := q.db.QueryRow(ctx, upsertCategory, arg.DepartmentUuid, arg.Name, arg.SortOrder)
+	row := q.db.QueryRow(ctx, upsertCategory, arg.SourceRef, arg.Name, arg.SortOrder)
 	var i Category
 	err := row.Scan(
-		&i.DepartmentUuid,
+		&i.SourceRef,
 		&i.Name,
 		&i.SortOrder,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ID,
 	)
 	return i, err
 }

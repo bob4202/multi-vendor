@@ -65,8 +65,8 @@ func newSlotBranch(t *testing.T) (*Service, uuid.UUID, uuid.UUID) {
 		"SLOT"+suffix).Scan(&productID); err != nil {
 		t.Fatalf("create product: %v", err)
 	}
-	mustExec(`INSERT INTO branch_products (branch_id, product_id, external_id, price1, can_be_sold, raw)
-		VALUES ($1, $2, $3, 250, true, '{}')`, branchID, productID, "ext-"+suffix)
+	mustExec(`INSERT INTO branch_products (branch_id, product_id, source, price)
+		VALUES ($1, $2, 'manual', 250)`, branchID, productID)
 
 	svc := NewService(pool, Timeouts{Accept: 5 * time.Minute, Payment: 15 * time.Minute},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))

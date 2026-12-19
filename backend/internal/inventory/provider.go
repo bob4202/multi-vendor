@@ -14,38 +14,27 @@ import (
 	"time"
 )
 
-// Product is one product record, already turned into our shape. Pointer
-// fields are nil when the system doesn't have that value.
+// Product is one product record, mapped into our own fields. Each
+// connector fills these from its system's record; anything else the system
+// sends stays in Raw. Pointer fields are nil when the system doesn't have
+// that value.
 type Product struct {
 	// ExternalID is the system's own id for this product at this branch.
 	ExternalID string
 	// PLU, when present, is what links the same product across branches.
-	PLU         *string
-	ProductCode *string
-	Barcode     *string
-	Name        *string
+	PLU     *string
+	SKU     *string // the shop's own product code
+	Barcode *string
+	Name    *string
 
-	DepartmentID          *string
-	SecondaryDepartmentID *string // what branch department filters match on
-	ProductTypeID         *string
-	VatRateID             *string
-	PricebaseID           *string
-	SupplierID            *string
-	OpenPriced            *bool
+	// CategoryRef is the system's own category id. The sync links it to our
+	// category, and branch product filters match on it.
+	CategoryRef *string
 
-	// Prices are price levels 1 to 10, in pence. Prices[0] is the shop price.
-	Prices       [10]*int64
-	CostPrice    *int64
-	MinimumStock *int32
-	MaximumStock *int32
-
-	CanBeSold              *bool
-	CanBeSoldSpecialOrders *bool
-	CanBeSupplied          *bool
-	CanBeProduced          *bool
-	TrackStock             *bool
-	TrackAvailability      *bool
-	Deleted                bool
+	Price     *int64 // selling price, in pence
+	CostPrice *int64 // what the shop pays, in pence
+	Available bool   // the shop sells it
+	Deleted   bool
 
 	// LastModified moves the sync cursor forward. Zero when unknown.
 	LastModified time.Time
@@ -76,9 +65,9 @@ type Customer struct {
 type ProductQuery struct {
 	// Since asks only for products changed after this time. Zero = all.
 	Since time.Time
-	// Department, when set, is a hint that only this secondary department is
+	// CategoryRef, when set, is a hint that only this system category is
 	// wanted. A provider may ignore it: the sync engine filters again anyway.
-	Department string
+	CategoryRef string
 }
 
 // ProductPage and CustomerPage handle one page of records. Returning an

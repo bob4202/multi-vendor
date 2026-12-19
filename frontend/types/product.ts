@@ -3,7 +3,7 @@ export interface Product {
   plu: string | null
   name: string | null
   barcode: string | null
-  category_id: string | null // the inventory system's department id, e.g. "dept-chicken"
+  category_id: string | null // our category id
   category_name: string | null // resolved from the categories table, null if uncategorized
   price: number | null // minor units (pence), e.g. 650 = £6.50
   description: string | null // branch override if set, else the shared product description

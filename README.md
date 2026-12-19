@@ -77,7 +77,7 @@ The seed also prints a one-time invite link for `manager.leeds@leeds.example`, t
 
 ## How it fits together
 
-- Each branch's products sync on a schedule from its inventory system (through an `inventory.Provider`) into `products` (shared catalogue) and `branch_products` (per-branch price and availability). Nothing is ever written back.
+- Each branch's products sync on a schedule from its inventory system (through an `inventory.Provider`) into `products` (shared catalogue) and `branch_products` (per-branch price and availability). These use our own fields (`price`, `available`, `sold_by`, our own categories); each connector maps its system's record into them and keeps the original in `raw`. `branch_products.source` says where a product came from: a connector name, or `manual`. Nothing is ever written back.
 - One storefront app serves every branch. It sends the address the customer used (`X-Store-Host`) with its one key, and the API picks the branch whose web address (`storefront_url`) has that host. A new shop goes live with data only, no deploy. Only the Next server calls the API, so the key and session tokens never reach the browser.
 - Orders wait for the shop to accept them (`ORDER_ACCEPT_TIMEOUT_MINUTES`, default 5), then move through picking and ready to completed. Background jobs handle timeouts, unpaid orders, substitutions and no-shows.
 - Emails and push notifications go out from a `notification_outbox` table; payment capture, void and refund calls go through a `payment_jobs` queue. Payment problems (a charge, refund or void that gave up, a Stripe account that disconnected us) and every payment account connected, changed or removed email platform admins and the shop's owners from a `payment_alerts` table.

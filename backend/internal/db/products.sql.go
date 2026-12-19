@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countBranchProducts = `-- name: CountBranchProducts :one
@@ -21,23 +22,23 @@ FROM
         AND branch_product_content.product_id = products.id
 WHERE
     branch_products.branch_id = $1
-    AND ($2::text IS NULL
-        OR products.secondary_department_uuid = $2)
+    AND ($2::uuid IS NULL
+        OR products.category_id = $2)
     AND ($3::text IS NULL
         OR products.name ILIKE '%' || $3::text || '%')
     AND ($4::boolean
         OR (branch_products.deleted = FALSE
-            AND branch_products.can_be_sold IS TRUE))
+            AND branch_products.available))
     AND (NOT $5::boolean
         OR COALESCE(branch_product_content.is_upsell, FALSE))
 `
 
 type CountBranchProductsParams struct {
-	BranchID           uuid.UUID `json:"branch_id"`
-	Category           *string   `json:"category"`
-	Search             *string   `json:"search"`
-	IncludeUnavailable bool      `json:"include_unavailable"`
-	FeaturedOnly       bool      `json:"featured_only"`
+	BranchID           uuid.UUID   `json:"branch_id"`
+	Category           pgtype.UUID `json:"category"`
+	Search             *string     `json:"search"`
+	IncludeUnavailable bool        `json:"include_unavailable"`
+	FeaturedOnly       bool        `json:"featured_only"`
 }
 
 func (q *Queries) CountBranchProducts(ctx context.Context, arg CountBranchProductsParams) (int64, error) {
@@ -54,22 +55,18 @@ func (q *Queries) CountBranchProducts(ctx context.Context, arg CountBranchProduc
 }
 
 const createProductWithoutPLU = `-- name: CreateProductWithoutPLU :one
-INSERT INTO products (plu, name, product_code, barcode, department_uuid, secondary_department_uuid, product_type_uuid, vat_rate_uuid, pricebase_uuid, open_priced)
-    VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO products (plu, name, sku, barcode, category_id)
+    VALUES (NULL, $1, $2, $3,
+        (SELECT id FROM categories WHERE source_ref = $4::text))
 RETURNING
     id
 `
 
 type CreateProductWithoutPLUParams struct {
-	Name                    *string `json:"name"`
-	ProductCode             *string `json:"product_code"`
-	Barcode                 *string `json:"barcode"`
-	DepartmentUuid          *string `json:"department_uuid"`
-	SecondaryDepartmentUuid *string `json:"secondary_department_uuid"`
-	ProductTypeUuid         *string `json:"product_type_uuid"`
-	VatRateUuid             *string `json:"vat_rate_uuid"`
-	PricebaseUuid           *string `json:"pricebase_uuid"`
-	OpenPriced              *bool   `json:"open_priced"`
+	Name        *string `json:"name"`
+	Sku         *string `json:"sku"`
+	Barcode     *string `json:"barcode"`
+	CategoryRef *string `json:"category_ref"`
 }
 
 // Used when the source record has no PLU, so it can't be matched to an
@@ -77,14 +74,9 @@ type CreateProductWithoutPLUParams struct {
 func (q *Queries) CreateProductWithoutPLU(ctx context.Context, arg CreateProductWithoutPLUParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createProductWithoutPLU,
 		arg.Name,
-		arg.ProductCode,
+		arg.Sku,
 		arg.Barcode,
-		arg.DepartmentUuid,
-		arg.SecondaryDepartmentUuid,
-		arg.ProductTypeUuid,
-		arg.VatRateUuid,
-		arg.PricebaseUuid,
-		arg.OpenPriced,
+		arg.CategoryRef,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -97,10 +89,11 @@ SELECT
     products.plu,
     products.name,
     products.barcode,
-    products.secondary_department_uuid AS category_id,
+    products.category_id,
     categories.name AS category_name,
-    branch_products.price1 AS price,
-    branch_products.can_be_sold,
+    branch_products.price AS price,
+    branch_products.available,
+    branch_products.sold_by,
     branch_products.deleted,
     COALESCE(branch_product_content.description_override, product_content.description) AS description,
     COALESCE(branch_product_content.image_urls_override, product_content.image_urls) AS image_urls,
@@ -108,7 +101,7 @@ SELECT
 FROM
     branch_products
     JOIN products ON products.id = branch_products.product_id
-    LEFT JOIN categories ON categories.department_uuid = products.secondary_department_uuid
+    LEFT JOIN categories ON categories.id = products.category_id
     LEFT JOIN product_content ON product_content.product_id = products.id
     LEFT JOIN branch_product_content ON branch_product_content.branch_id = branch_products.branch_id
         AND branch_product_content.product_id = products.id
@@ -123,18 +116,19 @@ type GetBranchProductParams struct {
 }
 
 type GetBranchProductRow struct {
-	ID           uuid.UUID `json:"id"`
-	Plu          *string   `json:"plu"`
-	Name         *string   `json:"name"`
-	Barcode      *string   `json:"barcode"`
-	CategoryID   *string   `json:"category_id"`
-	CategoryName *string   `json:"category_name"`
-	Price        *int64    `json:"price"`
-	CanBeSold    *bool     `json:"can_be_sold"`
-	Deleted      bool      `json:"deleted"`
-	Description  *string   `json:"description"`
-	ImageUrls    []string  `json:"image_urls"`
-	IsUpsell     bool      `json:"is_upsell"`
+	ID           uuid.UUID   `json:"id"`
+	Plu          *string     `json:"plu"`
+	Name         *string     `json:"name"`
+	Barcode      *string     `json:"barcode"`
+	CategoryID   pgtype.UUID `json:"category_id"`
+	CategoryName *string     `json:"category_name"`
+	Price        *int64      `json:"price"`
+	Available    bool        `json:"available"`
+	SoldBy       string      `json:"sold_by"`
+	Deleted      bool        `json:"deleted"`
+	Description  *string     `json:"description"`
+	ImageUrls    []string    `json:"image_urls"`
+	IsUpsell     bool        `json:"is_upsell"`
 }
 
 // Single-product detail, same shape/joins as ListBranchProducts.
@@ -149,7 +143,8 @@ func (q *Queries) GetBranchProduct(ctx context.Context, arg GetBranchProductPara
 		&i.CategoryID,
 		&i.CategoryName,
 		&i.Price,
-		&i.CanBeSold,
+		&i.Available,
+		&i.SoldBy,
 		&i.Deleted,
 		&i.Description,
 		&i.ImageUrls,
@@ -165,16 +160,18 @@ FROM
     branch_products
 WHERE
     branch_id = $1
-    AND external_id = $2
+    AND source = $2
+    AND external_id = $3
 `
 
 type GetProductIDByBranchExternalIDParams struct {
 	BranchID   uuid.UUID `json:"branch_id"`
-	ExternalID string    `json:"external_id"`
+	Source     string    `json:"source"`
+	ExternalID *string   `json:"external_id"`
 }
 
 func (q *Queries) GetProductIDByBranchExternalID(ctx context.Context, arg GetProductIDByBranchExternalIDParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, getProductIDByBranchExternalID, arg.BranchID, arg.ExternalID)
+	row := q.db.QueryRow(ctx, getProductIDByBranchExternalID, arg.BranchID, arg.Source, arg.ExternalID)
 	var product_id uuid.UUID
 	err := row.Scan(&product_id)
 	return product_id, err
@@ -186,10 +183,11 @@ SELECT
     products.plu,
     products.name,
     products.barcode,
-    products.secondary_department_uuid AS category_id,
+    products.category_id,
     categories.name AS category_name,
-    branch_products.price1 AS price,
-    branch_products.can_be_sold,
+    branch_products.price AS price,
+    branch_products.available,
+    branch_products.sold_by,
     branch_products.deleted,
     COALESCE(branch_product_content.description_override, product_content.description) AS description,
     COALESCE(branch_product_content.image_urls_override, product_content.image_urls) AS image_urls,
@@ -197,27 +195,27 @@ SELECT
 FROM
     branch_products
     JOIN products ON products.id = branch_products.product_id
-    LEFT JOIN categories ON categories.department_uuid = products.secondary_department_uuid
+    LEFT JOIN categories ON categories.id = products.category_id
     LEFT JOIN product_content ON product_content.product_id = products.id
     LEFT JOIN branch_product_content ON branch_product_content.branch_id = branch_products.branch_id
         AND branch_product_content.product_id = products.id
 WHERE
     branch_products.branch_id = $1
-    AND ($2::text IS NULL
-        OR products.secondary_department_uuid = $2)
+    AND ($2::uuid IS NULL
+        OR products.category_id = $2)
     AND ($3::text IS NULL
         OR products.name ILIKE '%' || $3::text || '%')
     AND ($4::boolean
         OR (branch_products.deleted = FALSE
-            AND branch_products.can_be_sold IS TRUE))
+            AND branch_products.available))
     AND (NOT $5::boolean
         OR COALESCE(branch_product_content.is_upsell, FALSE))
 ORDER BY
     CASE WHEN $6::text = 'price_asc' THEN
-        branch_products.price1
+        branch_products.price
     END ASC NULLS LAST,
     CASE WHEN $6::text = 'price_desc' THEN
-        branch_products.price1
+        branch_products.price
     END DESC NULLS LAST,
     products.name,
     products.id
@@ -226,33 +224,34 @@ OFFSET $7
 `
 
 type ListBranchProductsParams struct {
-	BranchID           uuid.UUID `json:"branch_id"`
-	Category           *string   `json:"category"`
-	Search             *string   `json:"search"`
-	IncludeUnavailable bool      `json:"include_unavailable"`
-	FeaturedOnly       bool      `json:"featured_only"`
-	Sort               string    `json:"sort"`
-	PageOffset         int32     `json:"page_offset"`
-	PageLimit          int32     `json:"page_limit"`
+	BranchID           uuid.UUID   `json:"branch_id"`
+	Category           pgtype.UUID `json:"category"`
+	Search             *string     `json:"search"`
+	IncludeUnavailable bool        `json:"include_unavailable"`
+	FeaturedOnly       bool        `json:"featured_only"`
+	Sort               string      `json:"sort"`
+	PageOffset         int32       `json:"page_offset"`
+	PageLimit          int32       `json:"page_limit"`
 }
 
 type ListBranchProductsRow struct {
-	ID           uuid.UUID `json:"id"`
-	Plu          *string   `json:"plu"`
-	Name         *string   `json:"name"`
-	Barcode      *string   `json:"barcode"`
-	CategoryID   *string   `json:"category_id"`
-	CategoryName *string   `json:"category_name"`
-	Price        *int64    `json:"price"`
-	CanBeSold    *bool     `json:"can_be_sold"`
-	Deleted      bool      `json:"deleted"`
-	Description  *string   `json:"description"`
-	ImageUrls    []string  `json:"image_urls"`
-	IsUpsell     bool      `json:"is_upsell"`
+	ID           uuid.UUID   `json:"id"`
+	Plu          *string     `json:"plu"`
+	Name         *string     `json:"name"`
+	Barcode      *string     `json:"barcode"`
+	CategoryID   pgtype.UUID `json:"category_id"`
+	CategoryName *string     `json:"category_name"`
+	Price        *int64      `json:"price"`
+	Available    bool        `json:"available"`
+	SoldBy       string      `json:"sold_by"`
+	Deleted      bool        `json:"deleted"`
+	Description  *string     `json:"description"`
+	ImageUrls    []string    `json:"image_urls"`
+	IsUpsell     bool        `json:"is_upsell"`
 }
 
 // Storefront/admin product listing for one branch: filters by category
-// (secondary_department_uuid) and/or a name search, merges editorial
+// (category_id) and/or a name search, merges editorial
 // content (branch override wins over the shared product content), and
 // resolves the category's display name. include_unavailable=false (the
 // storefront path) restricts to sellable, non-deleted rows.
@@ -282,7 +281,8 @@ func (q *Queries) ListBranchProducts(ctx context.Context, arg ListBranchProducts
 			&i.CategoryID,
 			&i.CategoryName,
 			&i.Price,
-			&i.CanBeSold,
+			&i.Available,
+			&i.SoldBy,
 			&i.Deleted,
 			&i.Description,
 			&i.ImageUrls,
@@ -304,10 +304,11 @@ SELECT
     products.plu,
     products.name,
     products.barcode,
-    products.secondary_department_uuid AS category_id,
+    products.category_id,
     categories.name AS category_name,
-    branch_products.price1 AS price,
-    branch_products.can_be_sold,
+    branch_products.price AS price,
+    branch_products.available,
+    branch_products.sold_by,
     branch_products.deleted,
     COALESCE(branch_product_content.description_override, product_content.description) AS description,
     COALESCE(branch_product_content.image_urls_override, product_content.image_urls) AS image_urls,
@@ -315,7 +316,7 @@ SELECT
 FROM
     branch_products
     JOIN products ON products.id = branch_products.product_id
-    LEFT JOIN categories ON categories.department_uuid = products.secondary_department_uuid
+    LEFT JOIN categories ON categories.id = products.category_id
     LEFT JOIN product_content ON product_content.product_id = products.id
     LEFT JOIN branch_product_content ON branch_product_content.branch_id = branch_products.branch_id
         AND branch_product_content.product_id = products.id
@@ -323,7 +324,7 @@ WHERE
     branch_products.branch_id = $1
     AND products.id = ANY ($2::uuid[])
     AND branch_products.deleted = FALSE
-    AND branch_products.can_be_sold = TRUE
+    AND branch_products.available
 `
 
 type ListBranchProductsByIDParams struct {
@@ -332,18 +333,19 @@ type ListBranchProductsByIDParams struct {
 }
 
 type ListBranchProductsByIDRow struct {
-	ID           uuid.UUID `json:"id"`
-	Plu          *string   `json:"plu"`
-	Name         *string   `json:"name"`
-	Barcode      *string   `json:"barcode"`
-	CategoryID   *string   `json:"category_id"`
-	CategoryName *string   `json:"category_name"`
-	Price        *int64    `json:"price"`
-	CanBeSold    *bool     `json:"can_be_sold"`
-	Deleted      bool      `json:"deleted"`
-	Description  *string   `json:"description"`
-	ImageUrls    []string  `json:"image_urls"`
-	IsUpsell     bool      `json:"is_upsell"`
+	ID           uuid.UUID   `json:"id"`
+	Plu          *string     `json:"plu"`
+	Name         *string     `json:"name"`
+	Barcode      *string     `json:"barcode"`
+	CategoryID   pgtype.UUID `json:"category_id"`
+	CategoryName *string     `json:"category_name"`
+	Price        *int64      `json:"price"`
+	Available    bool        `json:"available"`
+	SoldBy       string      `json:"sold_by"`
+	Deleted      bool        `json:"deleted"`
+	Description  *string     `json:"description"`
+	ImageUrls    []string    `json:"image_urls"`
+	IsUpsell     bool        `json:"is_upsell"`
 }
 
 // Storefront/admin product listing for one branch: filters by ID
@@ -364,7 +366,8 @@ func (q *Queries) ListBranchProductsByID(ctx context.Context, arg ListBranchProd
 			&i.CategoryID,
 			&i.CategoryName,
 			&i.Price,
-			&i.CanBeSold,
+			&i.Available,
+			&i.SoldBy,
 			&i.Deleted,
 			&i.Description,
 			&i.ImageUrls,
@@ -384,49 +387,34 @@ const updateProductDescriptive = `-- name: UpdateProductDescriptive :one
 UPDATE
     products
 SET
-    name = $2,
-    product_code = $3,
-    barcode = $4,
-    department_uuid = $5,
-    secondary_department_uuid = $6,
-    product_type_uuid = $7,
-    vat_rate_uuid = $8,
-    pricebase_uuid = $9,
-    open_priced = $10,
+    name = $1,
+    sku = $2,
+    barcode = $3,
+    category_id = (SELECT id FROM categories WHERE source_ref = $4::text),
     updated_at = now()
 WHERE
-    id = $1
+    products.id = $5
 RETURNING
-    id
+    products.id
 `
 
 type UpdateProductDescriptiveParams struct {
-	ID                      uuid.UUID `json:"id"`
-	Name                    *string   `json:"name"`
-	ProductCode             *string   `json:"product_code"`
-	Barcode                 *string   `json:"barcode"`
-	DepartmentUuid          *string   `json:"department_uuid"`
-	SecondaryDepartmentUuid *string   `json:"secondary_department_uuid"`
-	ProductTypeUuid         *string   `json:"product_type_uuid"`
-	VatRateUuid             *string   `json:"vat_rate_uuid"`
-	PricebaseUuid           *string   `json:"pricebase_uuid"`
-	OpenPriced              *bool     `json:"open_priced"`
+	Name        *string   `json:"name"`
+	Sku         *string   `json:"sku"`
+	Barcode     *string   `json:"barcode"`
+	CategoryRef *string   `json:"category_ref"`
+	ID          uuid.UUID `json:"id"`
 }
 
 // Refreshes descriptive fields on a product row already linked via
 // branch_products, for records that still have no PLU to match on.
 func (q *Queries) UpdateProductDescriptive(ctx context.Context, arg UpdateProductDescriptiveParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, updateProductDescriptive,
-		arg.ID,
 		arg.Name,
-		arg.ProductCode,
+		arg.Sku,
 		arg.Barcode,
-		arg.DepartmentUuid,
-		arg.SecondaryDepartmentUuid,
-		arg.ProductTypeUuid,
-		arg.VatRateUuid,
-		arg.PricebaseUuid,
-		arg.OpenPriced,
+		arg.CategoryRef,
+		arg.ID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -434,51 +422,39 @@ func (q *Queries) UpdateProductDescriptive(ctx context.Context, arg UpdateProduc
 }
 
 const upsertProductByPLU = `-- name: UpsertProductByPLU :one
-INSERT INTO products (plu, name, product_code, barcode, department_uuid, secondary_department_uuid, product_type_uuid, vat_rate_uuid, pricebase_uuid, open_priced)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO products (plu, name, sku, barcode, category_id)
+    VALUES ($1, $2, $3, $4,
+        (SELECT id FROM categories WHERE source_ref = $5::text))
 ON CONFLICT (plu)
     DO UPDATE SET
         name = EXCLUDED.name,
-        product_code = EXCLUDED.product_code,
+        sku = EXCLUDED.sku,
         barcode = EXCLUDED.barcode,
-        department_uuid = EXCLUDED.department_uuid,
-        secondary_department_uuid = EXCLUDED.secondary_department_uuid,
-        product_type_uuid = EXCLUDED.product_type_uuid,
-        vat_rate_uuid = EXCLUDED.vat_rate_uuid,
-        pricebase_uuid = EXCLUDED.pricebase_uuid,
-        open_priced = EXCLUDED.open_priced,
+        category_id = EXCLUDED.category_id,
         updated_at = now()
     RETURNING
         id
 `
 
 type UpsertProductByPLUParams struct {
-	Plu                     *string `json:"plu"`
-	Name                    *string `json:"name"`
-	ProductCode             *string `json:"product_code"`
-	Barcode                 *string `json:"barcode"`
-	DepartmentUuid          *string `json:"department_uuid"`
-	SecondaryDepartmentUuid *string `json:"secondary_department_uuid"`
-	ProductTypeUuid         *string `json:"product_type_uuid"`
-	VatRateUuid             *string `json:"vat_rate_uuid"`
-	PricebaseUuid           *string `json:"pricebase_uuid"`
-	OpenPriced              *bool   `json:"open_priced"`
+	Plu         *string `json:"plu"`
+	Name        *string `json:"name"`
+	Sku         *string `json:"sku"`
+	Barcode     *string `json:"barcode"`
+	CategoryRef *string `json:"category_ref"`
 }
 
 // Finds-or-creates the canonical product for a PLU, refreshing its
 // descriptive fields from whichever branch synced most recently.
+// category_ref is the source's category id; it is linked to our category
+// via categories_source_ref_idx (EnsureCategories creates it first).
 func (q *Queries) UpsertProductByPLU(ctx context.Context, arg UpsertProductByPLUParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertProductByPLU,
 		arg.Plu,
 		arg.Name,
-		arg.ProductCode,
+		arg.Sku,
 		arg.Barcode,
-		arg.DepartmentUuid,
-		arg.SecondaryDepartmentUuid,
-		arg.ProductTypeUuid,
-		arg.VatRateUuid,
-		arg.PricebaseUuid,
-		arg.OpenPriced,
+		arg.CategoryRef,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

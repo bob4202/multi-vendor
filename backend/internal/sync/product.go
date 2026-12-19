@@ -34,7 +34,7 @@ func productFilterConfigured(branch db.Branch) bool {
 // filter: the branch's department allowlist and product-ref allowlist
 // (matched against either the product's UUID or its PLU) combine with OR.
 func matchesProductFilter(branch db.Branch, p inventory.Product) bool {
-	if p.SecondaryDepartmentID != nil && containsString(branch.AllowedSecondaryDepartmentUuids, *p.SecondaryDepartmentID) {
+	if p.CategoryRef != nil && containsString(branch.AllowedSecondaryDepartmentUuids, *p.CategoryRef) {
 		return true
 	}
 	if containsString(branch.AllowedProductRefs, p.ExternalID) {
@@ -67,38 +67,22 @@ func upsertProduct(ctx context.Context, q *db.Queries, branch db.Branch, p inven
 		return p.LastModified, false, nil
 	}
 
-	productID, err := resolveProductID(ctx, q, branch.ID, p)
+	productID, err := resolveProductID(ctx, q, branch, p)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("resolve catalog product for %s: %w", p.ExternalID, err)
 	}
 
 	err = q.UpsertBranchProduct(ctx, db.UpsertBranchProductParams{
-		BranchID:               branch.ID,
-		ProductID:              productID,
-		ExternalID:             p.ExternalID,
-		SupplierUuid:           p.SupplierID,
-		Price1:                 p.Prices[0],
-		Price2:                 p.Prices[1],
-		Price3:                 p.Prices[2],
-		Price4:                 p.Prices[3],
-		Price5:                 p.Prices[4],
-		Price6:                 p.Prices[5],
-		Price7:                 p.Prices[6],
-		Price8:                 p.Prices[7],
-		Price9:                 p.Prices[8],
-		Price10:                p.Prices[9],
-		CostPrice:              p.CostPrice,
-		MinimumStock:           p.MinimumStock,
-		MaximumStock:           p.MaximumStock,
-		CanBeSold:              p.CanBeSold,
-		CanBeSoldSpecialOrders: p.CanBeSoldSpecialOrders,
-		CanBeSupplied:          p.CanBeSupplied,
-		CanBeProduced:          p.CanBeProduced,
-		TrackStock:             p.TrackStock,
-		TrackAvailability:      p.TrackAvailability,
-		Deleted:                p.Deleted,
-		SourceLastModified:     timestamptz(p.LastModified),
-		Raw:                    rawOrEmpty(p.Raw),
+		BranchID:           branch.ID,
+		ProductID:          productID,
+		Source:             branch.InventoryProvider,
+		ExternalID:         &p.ExternalID,
+		Price:              p.Price,
+		CostPrice:          p.CostPrice,
+		Available:          p.Available,
+		Deleted:            p.Deleted,
+		SourceLastModified: timestamptz(p.LastModified),
+		Raw:                rawOrEmpty(p.Raw),
 	})
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("upsert branch_product %s: %w", p.ExternalID, err)
@@ -113,38 +97,29 @@ func upsertProduct(ctx context.Context, q *db.Queries, branch db.Branch, p inven
 // whatever product row this branch's external_id was already linked to
 // (updating its descriptive fields), or create a fresh row the first time
 // we see it - never a new row on every sync.
-func resolveProductID(ctx context.Context, q *db.Queries, branchID uuid.UUID, p inventory.Product) (uuid.UUID, error) {
+func resolveProductID(ctx context.Context, q *db.Queries, branch db.Branch, p inventory.Product) (uuid.UUID, error) {
 	if p.PLU != nil && *p.PLU != "" {
 		return q.UpsertProductByPLU(ctx, db.UpsertProductByPLUParams{
-			Plu:                     p.PLU,
-			Name:                    p.Name,
-			ProductCode:             p.ProductCode,
-			Barcode:                 p.Barcode,
-			DepartmentUuid:          p.DepartmentID,
-			SecondaryDepartmentUuid: p.SecondaryDepartmentID,
-			ProductTypeUuid:         p.ProductTypeID,
-			VatRateUuid:             p.VatRateID,
-			PricebaseUuid:           p.PricebaseID,
-			OpenPriced:              p.OpenPriced,
+			Plu:         p.PLU,
+			Name:        p.Name,
+			Sku:         p.SKU,
+			Barcode:     p.Barcode,
+			CategoryRef: p.CategoryRef,
 		})
 	}
 
 	existingID, err := q.GetProductIDByBranchExternalID(ctx, db.GetProductIDByBranchExternalIDParams{
-		BranchID:   branchID,
-		ExternalID: p.ExternalID,
+		BranchID:   branch.ID,
+		Source:     branch.InventoryProvider,
+		ExternalID: &p.ExternalID,
 	})
 	if err == nil {
 		return q.UpdateProductDescriptive(ctx, db.UpdateProductDescriptiveParams{
-			ID:                      existingID,
-			Name:                    p.Name,
-			ProductCode:             p.ProductCode,
-			Barcode:                 p.Barcode,
-			DepartmentUuid:          p.DepartmentID,
-			SecondaryDepartmentUuid: p.SecondaryDepartmentID,
-			ProductTypeUuid:         p.ProductTypeID,
-			VatRateUuid:             p.VatRateID,
-			PricebaseUuid:           p.PricebaseID,
-			OpenPriced:              p.OpenPriced,
+			ID:          existingID,
+			Name:        p.Name,
+			Sku:         p.SKU,
+			Barcode:     p.Barcode,
+			CategoryRef: p.CategoryRef,
 		})
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -152,14 +127,27 @@ func resolveProductID(ctx context.Context, q *db.Queries, branchID uuid.UUID, p 
 	}
 
 	return q.CreateProductWithoutPLU(ctx, db.CreateProductWithoutPLUParams{
-		Name:                    p.Name,
-		ProductCode:             p.ProductCode,
-		Barcode:                 p.Barcode,
-		DepartmentUuid:          p.DepartmentID,
-		SecondaryDepartmentUuid: p.SecondaryDepartmentID,
-		ProductTypeUuid:         p.ProductTypeID,
-		VatRateUuid:             p.VatRateID,
-		PricebaseUuid:           p.PricebaseID,
-		OpenPriced:              p.OpenPriced,
+		Name:        p.Name,
+		Sku:         p.SKU,
+		Barcode:     p.Barcode,
+		CategoryRef: p.CategoryRef,
 	})
+}
+
+// ensureCategories creates, in one query, a category for every system
+// category on this page, so each product can link to one.
+func ensureCategories(ctx context.Context, q *db.Queries, products []inventory.Product) error {
+	refs := make([]string, 0, len(products))
+	for _, p := range products {
+		if p.CategoryRef != nil && *p.CategoryRef != "" {
+			refs = append(refs, *p.CategoryRef)
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	if err := q.EnsureCategories(ctx, refs); err != nil {
+		return fmt.Errorf("ensure categories: %w", err)
+	}
+	return nil
 }
