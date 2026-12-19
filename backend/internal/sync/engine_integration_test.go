@@ -53,7 +53,7 @@ func TestEngineSyncsThroughProvider(t *testing.T) {
 	source := &fake.Provider{
 		ProductList: []inventory.Product{
 			{ExternalID: "e1-" + suffix, PLU: str("9" + suffix), Name: str("Apples"), CategoryRef: str("dept-fruit"),
-				Price: &price, LastModified: changed},
+				ShopPrice: &price, LastModified: changed},
 			{ExternalID: "e2-" + suffix, Name: str("Shampoo"), CategoryRef: str("dept-other"), LastModified: changed},
 		},
 		CustomerList: []inventory.Customer{
@@ -84,7 +84,7 @@ func TestEngineSyncsThroughProvider(t *testing.T) {
 	var gotPrice int64
 	var available bool
 	if err := pool.QueryRow(ctx, `
-		SELECT bp.source, c.source_ref, bp.price, bp.available
+		SELECT bp.source, c.source_ref, bp.shop_price, bp.available
 		FROM branch_products bp
 		JOIN products p ON p.id = bp.product_id
 		JOIN categories c ON c.id = p.category_id

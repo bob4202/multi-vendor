@@ -15,7 +15,7 @@ import (
 const upsertBranchProduct = `-- name: UpsertBranchProduct :exec
 INSERT INTO branch_products (
     branch_id, product_id, source, external_id,
-    price, cost_price, available, deleted,
+    shop_price, cost_price, available, deleted,
     source_last_modified, raw, synced_at, updated_at
 ) VALUES (
     $1, $2, $3, $4,
@@ -24,7 +24,7 @@ INSERT INTO branch_products (
 )
 ON CONFLICT (branch_id, source, external_id) DO UPDATE SET
     product_id = EXCLUDED.product_id,
-    price = EXCLUDED.price,
+    shop_price = EXCLUDED.shop_price,
     cost_price = EXCLUDED.cost_price,
     available = EXCLUDED.available,
     deleted = EXCLUDED.deleted,
@@ -39,7 +39,7 @@ type UpsertBranchProductParams struct {
 	ProductID          uuid.UUID          `json:"product_id"`
 	Source             string             `json:"source"`
 	ExternalID         *string            `json:"external_id"`
-	Price              *int64             `json:"price"`
+	ShopPrice          *int64             `json:"shop_price"`
 	CostPrice          *int64             `json:"cost_price"`
 	Available          bool               `json:"available"`
 	Deleted            bool               `json:"deleted"`
@@ -48,14 +48,15 @@ type UpsertBranchProductParams struct {
 }
 
 // A connector's product for one branch. sold_by is left alone: it isn't
-// mapped from any connector yet (weighed items W1).
+// mapped from any connector yet (weighed items W1). online_price is ours:
+// the sync never touches it.
 func (q *Queries) UpsertBranchProduct(ctx context.Context, arg UpsertBranchProductParams) error {
 	_, err := q.db.Exec(ctx, upsertBranchProduct,
 		arg.BranchID,
 		arg.ProductID,
 		arg.Source,
 		arg.ExternalID,
-		arg.Price,
+		arg.ShopPrice,
 		arg.CostPrice,
 		arg.Available,
 		arg.Deleted,

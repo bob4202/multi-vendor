@@ -77,7 +77,7 @@ func upsertProduct(ctx context.Context, q *db.Queries, branch db.Branch, p inven
 		ProductID:          productID,
 		Source:             branch.InventoryProvider,
 		ExternalID:         &p.ExternalID,
-		Price:              p.Price,
+		ShopPrice:          p.ShopPrice,
 		CostPrice:          p.CostPrice,
 		Available:          p.Available,
 		Deleted:            p.Deleted,

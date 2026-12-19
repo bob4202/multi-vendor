@@ -90,12 +90,12 @@ func TestCrossBranchProductDedup(t *testing.T) {
 
 	var priceA, priceB int64
 	if err := pool.QueryRow(ctx, `
-		SELECT price FROM branch_products bp JOIN products p ON p.id = bp.product_id
+		SELECT shop_price FROM branch_products bp JOIN products p ON p.id = bp.product_id
 		WHERE p.plu = '1001' AND bp.branch_id = $1`, branchA.ID).Scan(&priceA); err != nil {
 		t.Fatalf("get price A: %v", err)
 	}
 	if err := pool.QueryRow(ctx, `
-		SELECT price FROM branch_products bp JOIN products p ON p.id = bp.product_id
+		SELECT shop_price FROM branch_products bp JOIN products p ON p.id = bp.product_id
 		WHERE p.plu = '1001' AND bp.branch_id = $1`, branchB.ID).Scan(&priceB); err != nil {
 		t.Fatalf("get price B: %v", err)
 	}

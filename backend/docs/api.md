@@ -90,7 +90,7 @@ Idempotency-Key: <uuid>
 - **422** on `fulfillment_date` (code `invalid_date`): delivery in the past, or more than 5 days after today in the branch's timezone ("Choose a delivery day within the next 5 days."). Today through today + 5 is allowed if the shop is open. A card hold only lasts about 7 days and the money is taken at `ready`, hence the limit.
 
 Rules:
-- **Never trust prices from the client.** Read `branch_products.price` for the key's branch, inside a transaction.
+- **Never trust prices from the client.** Read the price customers pay (`online_price`, or `shop_price` when there is none) for the key's branch, inside a transaction.
 - Reject items that are deleted or not `available` (shown as `can_be_sold` in product responses).
 - Repeating a request with the same `Idempotency-Key` returns the original order.
 - Payment is card only, online at checkout (no paying in the shop). Plan: [`backend/docs/payments-guide.md`](payments-guide.md).

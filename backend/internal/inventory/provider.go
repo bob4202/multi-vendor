@@ -31,7 +31,7 @@ type Product struct {
 	// category, and branch product filters match on it.
 	CategoryRef *string
 
-	Price     *int64 // selling price, in pence
+	ShopPrice *int64 // the price in the shop, in pence
 	CostPrice *int64 // what the shop pays, in pence
 	Available bool   // the shop sells it
 	Deleted   bool

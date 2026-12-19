@@ -396,13 +396,13 @@ func upsertBranchProduct(ctx context.Context, pool *pgxpool.Pool, branchID, prod
 	price := p.priceP + priceDeltaP
 	_, err = pool.Exec(ctx, `
 		INSERT INTO branch_products (
-			branch_id, product_id, source, external_id, price, cost_price,
+			branch_id, product_id, source, external_id, shop_price, cost_price,
 			available, deleted, source_last_modified, raw
 		)
 		VALUES ($1, $2, (SELECT inventory_provider FROM branches WHERE id = $1), $3, $4, $5,
 			true, false, now(), $6)
 		ON CONFLICT (branch_id, source, external_id) DO UPDATE SET
-			price = EXCLUDED.price,
+			shop_price = EXCLUDED.shop_price,
 			cost_price = EXCLUDED.cost_price,
 			source_last_modified = now(),
 			updated_at = now()`,

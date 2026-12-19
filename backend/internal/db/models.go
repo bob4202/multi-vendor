@@ -81,7 +81,7 @@ type BranchProduct struct {
 	BranchID           uuid.UUID          `json:"branch_id"`
 	ProductID          uuid.UUID          `json:"product_id"`
 	ExternalID         *string            `json:"external_id"`
-	Price              *int64             `json:"price"`
+	ShopPrice          *int64             `json:"shop_price"`
 	CostPrice          *int64             `json:"cost_price"`
 	Available          bool               `json:"available"`
 	Deleted            bool               `json:"deleted"`
@@ -91,6 +91,7 @@ type BranchProduct struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	Source             string             `json:"source"`
+	OnlinePrice        *int64             `json:"online_price"`
 	SoldBy             string             `json:"sold_by"`
 }
 

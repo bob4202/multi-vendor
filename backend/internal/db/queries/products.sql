@@ -52,6 +52,8 @@ WHERE
     AND external_id = $3;
 
 -- name: ListBranchProducts :many
+-- price is what customers pay: the online price, or the shop price when
+-- there is none.
 -- Storefront/admin product listing for one branch: filters by category
 -- (category_id) and/or a name search, merges editorial
 -- content (branch override wins over the shared product content), and
@@ -64,7 +66,7 @@ SELECT
     products.barcode,
     products.category_id,
     categories.name AS category_name,
-    branch_products.price AS price,
+    COALESCE(branch_products.online_price, branch_products.shop_price) AS price,
     branch_products.available,
     branch_products.sold_by,
     branch_products.deleted,
@@ -91,10 +93,10 @@ WHERE
         OR COALESCE(branch_product_content.is_upsell, FALSE))
 ORDER BY
     CASE WHEN sqlc.arg (sort)::text = 'price_asc' THEN
-        branch_products.price
+        COALESCE(branch_products.online_price, branch_products.shop_price)
     END ASC NULLS LAST,
     CASE WHEN sqlc.arg (sort)::text = 'price_desc' THEN
-        branch_products.price
+        COALESCE(branch_products.online_price, branch_products.shop_price)
     END DESC NULLS LAST,
     products.name,
     products.id
@@ -130,7 +132,7 @@ SELECT
     products.barcode,
     products.category_id,
     categories.name AS category_name,
-    branch_products.price AS price,
+    COALESCE(branch_products.online_price, branch_products.shop_price) AS price,
     branch_products.available,
     branch_products.sold_by,
     branch_products.deleted,
@@ -157,7 +159,7 @@ SELECT
     products.barcode,
     products.category_id,
     categories.name AS category_name,
-    branch_products.price AS price,
+    COALESCE(branch_products.online_price, branch_products.shop_price) AS price,
     branch_products.available,
     branch_products.sold_by,
     branch_products.deleted,

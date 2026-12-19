@@ -107,7 +107,7 @@ func ParseProduct(raw json.RawMessage) (inventory.Product, error) {
 		// The secondary department is what shops use as their category.
 		CategoryRef: p.SecondaryDepartmentUUID,
 		// price1 is the shop price; price2-10 are other till price levels.
-		Price:        p.Price1,
+		ShopPrice:    p.Price1,
 		CostPrice:    p.CostPrice,
 		Available:    p.CanBeSold != nil && *p.CanBeSold,
 		Deleted:      p.Deleted,
