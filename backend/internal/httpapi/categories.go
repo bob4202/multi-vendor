@@ -8,13 +8,13 @@ import (
 )
 
 type upsertCategoryRequest struct {
-	DepartmentUUID string `json:"department_uuid"`
-	Name           string `json:"name"`
-	SortOrder      int32  `json:"sort_order"`
+	SourceRef string `json:"source_ref"`
+	Name      string `json:"name"`
+	SortOrder int32  `json:"sort_order"`
 }
 
 func toCategoryResponse(c db.Category) categoryResponse {
-	return categoryResponse{ID: c.DepartmentUuid, Name: c.Name}
+	return categoryResponse{ID: c.ID.String(), Name: c.Name, SourceRef: c.SourceRef}
 }
 
 func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
@@ -31,7 +31,7 @@ func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleUpsertCategory creates or updates a category in one idempotent call
-// (ON CONFLICT (department_uuid) DO UPDATE) - there's no separate PUT since
+// (ON CONFLICT (source_ref) DO UPDATE) - there's no separate PUT since
 // this is a small admin-managed lookup table, not a synced resource.
 func (s *Server) handleUpsertCategory(w http.ResponseWriter, r *http.Request) {
 	var req upsertCategoryRequest
@@ -39,15 +39,15 @@ func (s *Server) handleUpsertCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	if req.DepartmentUUID == "" || req.Name == "" {
-		writeError(w, http.StatusBadRequest, "department_uuid and name are required")
+	if req.SourceRef == "" || req.Name == "" {
+		writeError(w, http.StatusBadRequest, "source_ref and name are required")
 		return
 	}
 
 	category, err := s.queries.UpsertCategory(r.Context(), db.UpsertCategoryParams{
-		DepartmentUuid: req.DepartmentUUID,
-		Name:           req.Name,
-		SortOrder:      req.SortOrder,
+		SourceRef: &req.SourceRef,
+		Name:      req.Name,
+		SortOrder: req.SortOrder,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

@@ -92,7 +92,7 @@ Think about:
 - **Reference:** `TH-10001`, `TH-10002`, ... Which Postgres feature gives you a gap-tolerant, concurrency-safe counter?
 - **Idempotency:** what should be `UNIQUE` so the database itself refuses a second order with the same key from the same branch? Why scope it per branch and not globally?
 - How do you store "the body this key was first used with" compactly? (Hint: you don't need the whole body.)
-- Money: use the same type as `branch_products.price1`.
+- Money: use the same type as `branch_products.shop_price`.
 - Can you enforce "delivery orders must have an address" with a `CHECK`?
 - `ON DELETE` for `order_items.order_id` vs `order_items.product_id`: should deleting a product delete people's order history?
 - Remember `-- +goose Up` / `-- +goose Down`, the `set_updated_at()` trigger from 0006, and that **saving the file applies it** (the API runs goose on startup under air).

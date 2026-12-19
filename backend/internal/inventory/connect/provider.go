@@ -35,8 +35,8 @@ func (p *Provider) Products(ctx context.Context, q inventory.ProductQuery, handl
 	if !q.Since.IsZero() {
 		params.Set("modified_since", q.Since.UTC().Format(time.RFC3339))
 	}
-	if q.Department != "" {
-		params.Set("secondary_department_uuid", q.Department)
+	if q.CategoryRef != "" {
+		params.Set("secondary_department_uuid", q.CategoryRef)
 	}
 	return p.client.ForEachPage(ctx, "product", params, func(ctx context.Context, records []json.RawMessage) error {
 		products := make([]inventory.Product, 0, len(records))
@@ -69,39 +69,18 @@ func (p *Provider) Customers(ctx context.Context, since time.Time, handle invent
 	})
 }
 
-// apiProduct mirrors the GET /product record fields we keep.
+// apiProduct holds the GET /product record fields we map. The whole record
+// is kept in Raw.
 type apiProduct struct {
 	UUID                    string  `json:"uuid"`
 	Plu                     *string `json:"plu"`
 	ProductCode             *string `json:"product_code"`
 	Barcode                 *string `json:"barcode"`
 	Name                    *string `json:"name"`
-	DepartmentUUID          *string `json:"department_uuid"`
 	SecondaryDepartmentUUID *string `json:"secondary_department_uuid"`
-	ProductTypeUUID         *string `json:"product_type_uuid"`
-	VatRateUUID             *string `json:"vat_rate_uuid"`
-	PricebaseUUID           *string `json:"pricebase_uuid"`
-	OpenPriced              *bool   `json:"open_priced"`
-	SupplierUUID            *string `json:"supplier_uuid"`
 	Price1                  *int64  `json:"price1"`
-	Price2                  *int64  `json:"price2"`
-	Price3                  *int64  `json:"price3"`
-	Price4                  *int64  `json:"price4"`
-	Price5                  *int64  `json:"price5"`
-	Price6                  *int64  `json:"price6"`
-	Price7                  *int64  `json:"price7"`
-	Price8                  *int64  `json:"price8"`
-	Price9                  *int64  `json:"price9"`
-	Price10                 *int64  `json:"price10"`
 	CostPrice               *int64  `json:"cost_price"`
-	MinimumStock            *int32  `json:"minimum_stock"`
-	MaximumStock            *int32  `json:"maximum_stock"`
 	CanBeSold               *bool   `json:"can_be_sold"`
-	CanBeSoldSpecialOrders  *bool   `json:"can_be_sold_special_orders"`
-	CanBeSupplied           *bool   `json:"can_be_supplied"`
-	CanBeProduced           *bool   `json:"can_be_produced"`
-	TrackStock              *bool   `json:"track_stock"`
-	TrackAvailability       *bool   `json:"track_availability"`
 	Deleted                 bool    `json:"deleted"`
 	LastModified            *string `json:"last_modified"`
 }
@@ -120,31 +99,20 @@ func ParseProduct(raw json.RawMessage) (inventory.Product, error) {
 		return inventory.Product{}, fmt.Errorf("parse product %s last_modified: %w", p.UUID, err)
 	}
 	return inventory.Product{
-		ExternalID:             p.UUID,
-		PLU:                    p.Plu,
-		ProductCode:            p.ProductCode,
-		Barcode:                p.Barcode,
-		Name:                   p.Name,
-		DepartmentID:           p.DepartmentUUID,
-		SecondaryDepartmentID:  p.SecondaryDepartmentUUID,
-		ProductTypeID:          p.ProductTypeUUID,
-		VatRateID:              p.VatRateUUID,
-		PricebaseID:            p.PricebaseUUID,
-		SupplierID:             p.SupplierUUID,
-		OpenPriced:             p.OpenPriced,
-		Prices:                 [10]*int64{p.Price1, p.Price2, p.Price3, p.Price4, p.Price5, p.Price6, p.Price7, p.Price8, p.Price9, p.Price10},
-		CostPrice:              p.CostPrice,
-		MinimumStock:           p.MinimumStock,
-		MaximumStock:           p.MaximumStock,
-		CanBeSold:              p.CanBeSold,
-		CanBeSoldSpecialOrders: p.CanBeSoldSpecialOrders,
-		CanBeSupplied:          p.CanBeSupplied,
-		CanBeProduced:          p.CanBeProduced,
-		TrackStock:             p.TrackStock,
-		TrackAvailability:      p.TrackAvailability,
-		Deleted:                p.Deleted,
-		LastModified:           lastModified,
-		Raw:                    raw,
+		ExternalID: p.UUID,
+		PLU:        p.Plu,
+		SKU:        p.ProductCode,
+		Barcode:    p.Barcode,
+		Name:       p.Name,
+		// The secondary department is what shops use as their category.
+		CategoryRef: p.SecondaryDepartmentUUID,
+		// price1 is the shop price; price2-10 are other till price levels.
+		ShopPrice:    p.Price1,
+		CostPrice:    p.CostPrice,
+		Available:    p.CanBeSold != nil && *p.CanBeSold,
+		Deleted:      p.Deleted,
+		LastModified: lastModified,
+		Raw:          raw,
 	}, nil
 }
 

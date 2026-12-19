@@ -14,40 +14,19 @@ import (
 
 const upsertBranchProduct = `-- name: UpsertBranchProduct :exec
 INSERT INTO branch_products (
-    branch_id, product_id, external_id, supplier_uuid,
-    price1, price2, price3, price4, price5, price6, price7, price8, price9, price10,
-    cost_price, minimum_stock, maximum_stock,
-    can_be_sold, can_be_sold_special_orders, can_be_supplied, can_be_produced,
-    track_stock, track_availability, deleted, source_last_modified, raw, synced_at, updated_at
+    branch_id, product_id, source, external_id,
+    shop_price, cost_price, available, deleted,
+    source_last_modified, raw, synced_at, updated_at
 ) VALUES (
     $1, $2, $3, $4,
-    $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-    $15, $16, $17,
-    $18, $19, $20, $21,
-    $22, $23, $24, $25, $26, now(), now()
+    $5, $6, $7, $8,
+    $9, $10, now(), now()
 )
-ON CONFLICT (branch_id, external_id) DO UPDATE SET
+ON CONFLICT (branch_id, source, external_id) DO UPDATE SET
     product_id = EXCLUDED.product_id,
-    supplier_uuid = EXCLUDED.supplier_uuid,
-    price1 = EXCLUDED.price1,
-    price2 = EXCLUDED.price2,
-    price3 = EXCLUDED.price3,
-    price4 = EXCLUDED.price4,
-    price5 = EXCLUDED.price5,
-    price6 = EXCLUDED.price6,
-    price7 = EXCLUDED.price7,
-    price8 = EXCLUDED.price8,
-    price9 = EXCLUDED.price9,
-    price10 = EXCLUDED.price10,
+    shop_price = EXCLUDED.shop_price,
     cost_price = EXCLUDED.cost_price,
-    minimum_stock = EXCLUDED.minimum_stock,
-    maximum_stock = EXCLUDED.maximum_stock,
-    can_be_sold = EXCLUDED.can_be_sold,
-    can_be_sold_special_orders = EXCLUDED.can_be_sold_special_orders,
-    can_be_supplied = EXCLUDED.can_be_supplied,
-    can_be_produced = EXCLUDED.can_be_produced,
-    track_stock = EXCLUDED.track_stock,
-    track_availability = EXCLUDED.track_availability,
+    available = EXCLUDED.available,
     deleted = EXCLUDED.deleted,
     source_last_modified = EXCLUDED.source_last_modified,
     raw = EXCLUDED.raw,
@@ -56,59 +35,30 @@ ON CONFLICT (branch_id, external_id) DO UPDATE SET
 `
 
 type UpsertBranchProductParams struct {
-	BranchID               uuid.UUID          `json:"branch_id"`
-	ProductID              uuid.UUID          `json:"product_id"`
-	ExternalID             string             `json:"external_id"`
-	SupplierUuid           *string            `json:"supplier_uuid"`
-	Price1                 *int64             `json:"price1"`
-	Price2                 *int64             `json:"price2"`
-	Price3                 *int64             `json:"price3"`
-	Price4                 *int64             `json:"price4"`
-	Price5                 *int64             `json:"price5"`
-	Price6                 *int64             `json:"price6"`
-	Price7                 *int64             `json:"price7"`
-	Price8                 *int64             `json:"price8"`
-	Price9                 *int64             `json:"price9"`
-	Price10                *int64             `json:"price10"`
-	CostPrice              *int64             `json:"cost_price"`
-	MinimumStock           *int32             `json:"minimum_stock"`
-	MaximumStock           *int32             `json:"maximum_stock"`
-	CanBeSold              *bool              `json:"can_be_sold"`
-	CanBeSoldSpecialOrders *bool              `json:"can_be_sold_special_orders"`
-	CanBeSupplied          *bool              `json:"can_be_supplied"`
-	CanBeProduced          *bool              `json:"can_be_produced"`
-	TrackStock             *bool              `json:"track_stock"`
-	TrackAvailability      *bool              `json:"track_availability"`
-	Deleted                bool               `json:"deleted"`
-	SourceLastModified     pgtype.Timestamptz `json:"source_last_modified"`
-	Raw                    []byte             `json:"raw"`
+	BranchID           uuid.UUID          `json:"branch_id"`
+	ProductID          uuid.UUID          `json:"product_id"`
+	Source             string             `json:"source"`
+	ExternalID         *string            `json:"external_id"`
+	ShopPrice          *int64             `json:"shop_price"`
+	CostPrice          *int64             `json:"cost_price"`
+	Available          bool               `json:"available"`
+	Deleted            bool               `json:"deleted"`
+	SourceLastModified pgtype.Timestamptz `json:"source_last_modified"`
+	Raw                []byte             `json:"raw"`
 }
 
+// A connector's product for one branch. sold_by is left alone: it isn't
+// mapped from any connector yet (weighed items W1). online_price is ours:
+// the sync never touches it.
 func (q *Queries) UpsertBranchProduct(ctx context.Context, arg UpsertBranchProductParams) error {
 	_, err := q.db.Exec(ctx, upsertBranchProduct,
 		arg.BranchID,
 		arg.ProductID,
+		arg.Source,
 		arg.ExternalID,
-		arg.SupplierUuid,
-		arg.Price1,
-		arg.Price2,
-		arg.Price3,
-		arg.Price4,
-		arg.Price5,
-		arg.Price6,
-		arg.Price7,
-		arg.Price8,
-		arg.Price9,
-		arg.Price10,
+		arg.ShopPrice,
 		arg.CostPrice,
-		arg.MinimumStock,
-		arg.MaximumStock,
-		arg.CanBeSold,
-		arg.CanBeSoldSpecialOrders,
-		arg.CanBeSupplied,
-		arg.CanBeProduced,
-		arg.TrackStock,
-		arg.TrackAvailability,
+		arg.Available,
 		arg.Deleted,
 		arg.SourceLastModified,
 		arg.Raw,

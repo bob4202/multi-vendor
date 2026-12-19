@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"ecommerce/backend/internal/db"
 )
@@ -19,18 +20,22 @@ const (
 // productResponse is the shape returned for one product, used by both the
 // admin and storefront routes - only the auth/filtering around it differs.
 type productResponse struct {
-	ID           string   `json:"id"`
-	Plu          *string  `json:"plu"`
-	Name         *string  `json:"name"`
-	Barcode      *string  `json:"barcode"`
-	CategoryID   *string  `json:"category_id"`
-	CategoryName *string  `json:"category_name"`
-	Price        *int64   `json:"price"`
-	Description  *string  `json:"description"`
-	ImageURLs    []string `json:"image_urls"`
-	IsUpsell     bool     `json:"is_upsell"`
-	CanBeSold    *bool    `json:"can_be_sold"`
-	Deleted      bool     `json:"deleted"`
+	ID           string  `json:"id"`
+	Plu          *string `json:"plu"`
+	Name         *string `json:"name"`
+	Barcode      *string `json:"barcode"`
+	CategoryID   *string `json:"category_id"`
+	CategoryName *string `json:"category_name"`
+	Price        *int64  `json:"price"` // what customers pay
+	// Portal listings only: the price in the shop, and our online price
+	// (null = customers pay the shop price).
+	ShopPrice   *int64   `json:"shop_price,omitempty"`
+	OnlinePrice *int64   `json:"online_price,omitempty"`
+	Description *string  `json:"description"`
+	ImageURLs   []string `json:"image_urls"`
+	IsUpsell    bool     `json:"is_upsell"`
+	CanBeSold   *bool    `json:"can_be_sold"`
+	Deleted     bool     `json:"deleted"`
 }
 
 type paginatedProductsResponse struct {
@@ -44,28 +49,35 @@ type paginatedProductsResponse struct {
 type categoryResponse struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// SourceRef is the stock system's category id; admin routes only.
+	SourceRef *string `json:"source_ref,omitempty"`
 }
 
-func toProductResponse(id uuid.UUID, plu, name, barcode, categoryID, categoryName *string, price *int64, description *string, imageURLs []string, isUpsell bool, canBeSold *bool, deleted bool) productResponse {
+func toProductResponse(id uuid.UUID, plu, name, barcode *string, categoryID pgtype.UUID, categoryName *string, price *int64, description *string, imageURLs []string, isUpsell bool, available bool, deleted bool) productResponse {
+	var category *string
+	if categoryID.Valid {
+		v := uuid.UUID(categoryID.Bytes).String()
+		category = &v
+	}
 	return productResponse{
 		ID:           id.String(),
 		Plu:          plu,
 		Name:         name,
 		Barcode:      barcode,
-		CategoryID:   categoryID,
+		CategoryID:   category,
 		CategoryName: categoryName,
 		Price:        price,
 		Description:  description,
 		ImageURLs:    imageURLs,
 		IsUpsell:     isUpsell,
-		CanBeSold:    canBeSold,
+		CanBeSold:    &available,
 		Deleted:      deleted,
 	}
 }
 
 // productQuery holds the shared listing query params.
 type productQuery struct {
-	Category     *string
+	Category     pgtype.UUID
 	Search       *string
 	FeaturedOnly bool
 	Sort         string // one of validSorts; the SQL compares against the same strings
@@ -89,7 +101,10 @@ func parseProductQuery(r *http.Request) (productQuery, error) {
 	pq := productQuery{Sort: "name_asc", Page: 1, PageSize: defaultPageSize}
 
 	if v := q.Get("category"); v != "" {
-		pq.Category = &v
+		// Not an id (an old link or cart from before our own category ids):
+		// uuid.Nil matches nothing, the same as an unknown category.
+		id, _ := uuid.Parse(v)
+		pq.Category = pgtype.UUID{Bytes: id, Valid: true}
 	}
 	if v := q.Get("q"); v != "" {
 		pq.Search = &v
@@ -154,10 +169,15 @@ func (s *Server) listBranchProducts(ctx context.Context, branchID uuid.UUID, pro
 
 	data := make([]productResponse, 0, len(rows))
 	for _, row := range rows {
-		data = append(data, toProductResponse(
+		p := toProductResponse(
 			row.ID, row.Plu, row.Name, row.Barcode, row.CategoryID, row.CategoryName,
-			row.Price, row.Description, row.ImageUrls, row.IsUpsell, row.CanBeSold, row.Deleted,
-		))
+			row.Price, row.Description, row.ImageUrls, row.IsUpsell, row.Available, row.Deleted,
+		)
+		// includeUnavailable is the portal path; customers only see price.
+		if includeUnavailable {
+			p.ShopPrice, p.OnlinePrice = row.ShopPrice, row.OnlinePrice
+		}
+		data = append(data, p)
 	}
 
 	totalPages := int(total) / productQuery.PageSize
@@ -183,7 +203,7 @@ func (s *Server) getBranchProduct(ctx context.Context, branchID, productID uuid.
 	}
 	return toProductResponse(
 		row.ID, row.Plu, row.Name, row.Barcode, row.CategoryID, row.CategoryName,
-		row.Price, row.Description, row.ImageUrls, row.IsUpsell, row.CanBeSold, row.Deleted,
+		row.Price, row.Description, row.ImageUrls, row.IsUpsell, row.Available, row.Deleted,
 	), nil
 }
 
@@ -200,14 +220,7 @@ func (s *Server) listBranchCategories(ctx context.Context, branchID uuid.UUID, i
 
 	out := make([]categoryResponse, 0, len(rows))
 	for _, row := range rows {
-		if row.DepartmentUuid == nil {
-			continue
-		}
-		name := *row.DepartmentUuid
-		if row.Name != nil {
-			name = *row.Name
-		}
-		out = append(out, categoryResponse{ID: *row.DepartmentUuid, Name: name})
+		out = append(out, categoryResponse{ID: row.ID.String(), Name: row.Name})
 	}
 	return out, nil
 }
@@ -230,7 +243,7 @@ func (s *Server) listBranchProductsByID(ctx context.Context, branchID uuid.UUID,
 	for _, row := range rows {
 		data = append(data, toProductResponse(
 			row.ID, row.Plu, row.Name, row.Barcode, row.CategoryID, row.CategoryName,
-			row.Price, row.Description, row.ImageUrls, row.IsUpsell, row.CanBeSold, row.Deleted,
+			row.Price, row.Description, row.ImageUrls, row.IsUpsell, row.Available, row.Deleted,
 		))
 	}
 

@@ -59,6 +59,7 @@ GET /v1/store/products?featured=true                    # is_upsell = true
 GET /v1/store/products?sort=price_asc|price_desc|name_asc
 ```
 - Both combine with `category`, `q` and pagination; `total_count` reflects the filter. Defaults: all products, `name_asc`.
+- `category` is our category id (`id` from the categories list). A value that isn't an id matches no products.
 - Invalid values → `400 {"error": "featured must be true or false"}` / `{"error": "sort must be one of name_asc, price_asc, price_desc"}`.
 - Ties sort by name then id, so pages are stable; products without a price come last in both price sorts.
 - The admin and vendor product lists accept the same params. `ids=` ignores both.
@@ -89,8 +90,8 @@ Idempotency-Key: <uuid>
 - **422** on `fulfillment_date` (code `invalid_date`): delivery in the past, or more than 5 days after today in the branch's timezone ("Choose a delivery day within the next 5 days."). Today through today + 5 is allowed if the shop is open. A card hold only lasts about 7 days and the money is taken at `ready`, hence the limit.
 
 Rules:
-- **Never trust prices from the client.** Read `branch_products.price1` for the key's branch, inside a transaction.
-- Reject items that are deleted or have `can_be_sold` set to false.
+- **Never trust prices from the client.** Read the price customers pay (`online_price`, or `shop_price` when there is none) for the key's branch, inside a transaction.
+- Reject items that are deleted or not `available` (shown as `can_be_sold` in product responses).
 - Repeating a request with the same `Idempotency-Key` returns the original order.
 - Payment is card only, online at checkout (no paying in the shop). Plan: [`backend/docs/payments-guide.md`](payments-guide.md).
 
@@ -178,6 +179,8 @@ GET|PUT /v1/vendor/branches/{id}/info                   same shape as /v1/store/
 GET|POST /v1/vendor/branches/{id}/closures              DELETE /v1/vendor/branches/{id}/closures/{closureId}
 GET  /v1/vendor/branches/{id}/products | categories | sync-state      POST /v1/vendor/branches/{id}/sync
 ```
+
+- Portal product listings (vendor and admin) also send `shop_price` (the price in the shop, from the source) and `online_price` (ours; `null` = customers pay the shop price). `price` is always what customers pay. The storefront only gets `price`.
 
 **Order lifecycle** (`internal/portal/orders.go`; the API sends `next_statuses`, so the UI never hard-codes it):
 

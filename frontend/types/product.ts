@@ -3,9 +3,13 @@ export interface Product {
   plu: string | null
   name: string | null
   barcode: string | null
-  category_id: string | null // the inventory system's department id, e.g. "dept-chicken"
+  category_id: string | null // our category id
   category_name: string | null // resolved from the categories table, null if uncategorized
-  price: number | null // minor units (pence), e.g. 650 = £6.50
+  price: number | null // what customers pay, minor units (pence), e.g. 650 = £6.50
+  // Portal listings only: the price in the shop, and our online price
+  // (null = customers pay the shop price).
+  shop_price?: number | null
+  online_price?: number | null
   description: string | null // branch override if set, else the shared product description
   image_urls: string[] | null // branch override if set, else the shared product image_urls
   is_upsell: boolean

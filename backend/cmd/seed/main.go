@@ -361,14 +361,13 @@ func upsertBranch(ctx context.Context, pool *pgxpool.Pool, b seedBranch, vendorI
 func upsertProduct(ctx context.Context, pool *pgxpool.Pool, plu, barcode string, p seedProduct) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := pool.QueryRow(ctx, `
-		INSERT INTO products (plu, name, product_code, barcode, department_uuid, secondary_department_uuid, open_priced)
-		VALUES ($1, $2, $3, $4, $5, $5, false)
+		INSERT INTO products (plu, name, sku, barcode, category_id)
+		VALUES ($1, $2, $3, $4, (SELECT id FROM categories WHERE source_ref = $5))
 		ON CONFLICT (plu) DO UPDATE SET
 			name = EXCLUDED.name,
-			product_code = EXCLUDED.product_code,
+			sku = EXCLUDED.sku,
 			barcode = EXCLUDED.barcode,
-			department_uuid = EXCLUDED.department_uuid,
-			secondary_department_uuid = EXCLUDED.secondary_department_uuid,
+			category_id = EXCLUDED.category_id,
 			updated_at = now()
 		RETURNING id`,
 		plu, p.name, plu, barcode, p.department,
@@ -397,17 +396,17 @@ func upsertBranchProduct(ctx context.Context, pool *pgxpool.Pool, branchID, prod
 	price := p.priceP + priceDeltaP
 	_, err = pool.Exec(ctx, `
 		INSERT INTO branch_products (
-			branch_id, product_id, external_id, price1, cost_price,
-			minimum_stock, maximum_stock, can_be_sold, can_be_sold_special_orders,
-			track_stock, track_availability, deleted, source_last_modified, raw
+			branch_id, product_id, source, external_id, shop_price, cost_price,
+			available, deleted, source_last_modified, raw
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, true, true, true, true, false, now(), $8)
-		ON CONFLICT (branch_id, external_id) DO UPDATE SET
-			price1 = EXCLUDED.price1,
+		VALUES ($1, $2, (SELECT inventory_provider FROM branches WHERE id = $1), $3, $4, $5,
+			true, false, now(), $6)
+		ON CONFLICT (branch_id, source, external_id) DO UPDATE SET
+			shop_price = EXCLUDED.shop_price,
 			cost_price = EXCLUDED.cost_price,
 			source_last_modified = now(),
 			updated_at = now()`,
-		branchID, productID, plu, price, p.costP, 5, 100, raw,
+		branchID, productID, plu, price, p.costP, raw,
 	)
 	return err
 }
@@ -426,9 +425,9 @@ func upsertBranchProductUpsell(ctx context.Context, pool *pgxpool.Pool, branchID
 
 func upsertCategory(ctx context.Context, pool *pgxpool.Pool, departmentUUID, name string, sortOrder int) error {
 	_, err := pool.Exec(ctx, `
-		INSERT INTO categories (department_uuid, name, sort_order)
+		INSERT INTO categories (source_ref, name, sort_order)
 		VALUES ($1, $2, $3)
-		ON CONFLICT (department_uuid) DO UPDATE SET
+		ON CONFLICT (source_ref) DO UPDATE SET
 			name = EXCLUDED.name,
 			sort_order = EXCLUDED.sort_order,
 			updated_at = now()`,

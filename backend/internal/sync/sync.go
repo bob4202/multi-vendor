@@ -98,9 +98,12 @@ func (e *Engine) syncProducts(ctx context.Context, p inventory.Provider, branch 
 	}
 
 	return e.syncResource(ctx, branch, resourceProduct, func(ctx context.Context, since time.Time, save saveFunc) error {
-		q := inventory.ProductQuery{Since: since, Department: departmentHint(branch)}
+		q := inventory.ProductQuery{Since: since, CategoryRef: departmentHint(branch)}
 		return p.Products(ctx, q, func(ctx context.Context, products []inventory.Product) error {
 			return save(ctx, func(ctx context.Context, q *db.Queries) (time.Time, int, error) {
+				if err := ensureCategories(ctx, q, products); err != nil {
+					return time.Time{}, 0, err
+				}
 				var maxSeen time.Time
 				written := 0
 				for _, pr := range products {

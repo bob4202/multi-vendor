@@ -82,7 +82,7 @@ export default async function ProductsPage({ params, searchParams }: Props) {
     <>
       <PageHeader
         title="Products"
-        description="Prices and availability come from your inventory system."
+        description="Shop prices and availability come from your stock system. Customers pay the online price when one is set."
         actions={
           session.permissions.trigger_sync && (
             <SyncButton branchId={branchId} syncAction={triggerSyncAction} />
@@ -165,6 +165,12 @@ export default async function ProductsPage({ params, searchParams }: Props) {
                 </Badge>
                 <div className="flex flex-col items-end">
                   <Price pence={p.price} className="font-medium" />
+                  {p.online_price != null &&
+                    p.online_price !== p.shop_price && (
+                      <span className="text-xs text-muted-foreground">
+                        In shop <Price pence={p.shop_price ?? null} />
+                      </span>
+                    )}
                   <span className="text-xs text-muted-foreground sm:hidden">
                     {status.label}
                   </span>
