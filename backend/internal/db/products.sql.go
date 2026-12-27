@@ -54,30 +54,87 @@ func (q *Queries) CountBranchProducts(ctx context.Context, arg CountBranchProduc
 	return count, err
 }
 
+const createManualProduct = `-- name: CreateManualProduct :one
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id
+`
+
+type CreateManualProductParams struct {
+	VendorID   uuid.UUID   `json:"vendor_id"`
+	Plu        *string     `json:"plu"`
+	Name       *string     `json:"name"`
+	Sku        *string     `json:"sku"`
+	Barcode    *string     `json:"barcode"`
+	CategoryID pgtype.UUID `json:"category_id"`
+}
+
+// A product typed in by hand. category_id is our own id; an unknown one
+// fails the foreign key (23503).
+func (q *Queries) CreateManualProduct(ctx context.Context, arg CreateManualProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createManualProduct,
+		arg.VendorID,
+		arg.Plu,
+		arg.Name,
+		arg.Sku,
+		arg.Barcode,
+		arg.CategoryID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createProductWithoutPLU = `-- name: CreateProductWithoutPLU :one
-INSERT INTO products (plu, name, sku, barcode, category_id)
-    VALUES (NULL, $1, $2, $3,
-        (SELECT id FROM categories WHERE source_ref = $4::text))
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+    VALUES ($1, NULL, $2, $3, $4,
+        (SELECT id FROM categories WHERE source_ref = $5::text))
 RETURNING
     id
 `
 
 type CreateProductWithoutPLUParams struct {
-	Name        *string `json:"name"`
-	Sku         *string `json:"sku"`
-	Barcode     *string `json:"barcode"`
-	CategoryRef *string `json:"category_ref"`
+	VendorID    uuid.UUID `json:"vendor_id"`
+	Name        *string   `json:"name"`
+	Sku         *string   `json:"sku"`
+	Barcode     *string   `json:"barcode"`
+	CategoryRef *string   `json:"category_ref"`
 }
 
 // Used when the source record has no PLU, so it can't be matched to an
 // existing product; each such record gets its own catalog row.
 func (q *Queries) CreateProductWithoutPLU(ctx context.Context, arg CreateProductWithoutPLUParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createProductWithoutPLU,
+		arg.VendorID,
 		arg.Name,
 		arg.Sku,
 		arg.Barcode,
 		arg.CategoryRef,
 	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const findVendorProduct = `-- name: FindVendorProduct :one
+SELECT id FROM products
+WHERE vendor_id = $1
+  AND (plu = $2::text OR barcode = $3::text)
+ORDER BY plu = $2::text DESC NULLS LAST, created_at
+LIMIT 1
+`
+
+type FindVendorProductParams struct {
+	VendorID uuid.UUID `json:"vendor_id"`
+	Plu      *string   `json:"plu"`
+	Barcode  *string   `json:"barcode"`
+}
+
+// Finds a product in one vendor's own catalogue by PLU or barcode. A PLU
+// match wins, because PLU is unique per vendor and barcode isn't.
+// Uses products_vendor_plu_key and products_vendor_barcode_idx.
+func (q *Queries) FindVendorProduct(ctx context.Context, arg FindVendorProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findVendorProduct, arg.VendorID, arg.Plu, arg.Barcode)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -108,6 +165,9 @@ FROM
 WHERE
     branch_products.branch_id = $1
     AND products.id = $2
+ORDER BY
+    branch_products.deleted
+LIMIT 1
 `
 
 type GetBranchProductParams struct {
@@ -132,6 +192,7 @@ type GetBranchProductRow struct {
 }
 
 // Single-product detail, same shape/joins as ListBranchProducts.
+// A branch can hold an old deleted row next to a live one: show the live one.
 func (q *Queries) GetBranchProduct(ctx context.Context, arg GetBranchProductParams) (GetBranchProductRow, error) {
 	row := q.db.QueryRow(ctx, getBranchProduct, arg.BranchID, arg.ID)
 	var i GetBranchProductRow
@@ -430,10 +491,10 @@ func (q *Queries) UpdateProductDescriptive(ctx context.Context, arg UpdateProduc
 }
 
 const upsertProductByPLU = `-- name: UpsertProductByPLU :one
-INSERT INTO products (plu, name, sku, barcode, category_id)
-    VALUES ($1, $2, $3, $4,
-        (SELECT id FROM categories WHERE source_ref = $5::text))
-ON CONFLICT (plu)
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+    VALUES ($1, $2, $3, $4, $5,
+        (SELECT id FROM categories WHERE source_ref = $6::text))
+ON CONFLICT (vendor_id, plu)
     DO UPDATE SET
         name = EXCLUDED.name,
         sku = EXCLUDED.sku,
@@ -445,19 +506,22 @@ ON CONFLICT (plu)
 `
 
 type UpsertProductByPLUParams struct {
-	Plu         *string `json:"plu"`
-	Name        *string `json:"name"`
-	Sku         *string `json:"sku"`
-	Barcode     *string `json:"barcode"`
-	CategoryRef *string `json:"category_ref"`
+	VendorID    uuid.UUID `json:"vendor_id"`
+	Plu         *string   `json:"plu"`
+	Name        *string   `json:"name"`
+	Sku         *string   `json:"sku"`
+	Barcode     *string   `json:"barcode"`
+	CategoryRef *string   `json:"category_ref"`
 }
 
-// Finds-or-creates the canonical product for a PLU, refreshing its
-// descriptive fields from whichever branch synced most recently.
+// Finds-or-creates the vendor's product for a PLU (products_vendor_plu_key),
+// refreshing its descriptive fields from whichever of the vendor's branches
+// synced most recently. Other vendors' catalogues are never touched.
 // category_ref is the source's category id; it is linked to our category
 // via categories_source_ref_idx (EnsureCategories creates it first).
 func (q *Queries) UpsertProductByPLU(ctx context.Context, arg UpsertProductByPLUParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertProductByPLU,
+		arg.VendorID,
 		arg.Plu,
 		arg.Name,
 		arg.Sku,

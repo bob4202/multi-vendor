@@ -36,6 +36,7 @@ const (
 	RefundOrders
 	ViewPayments
 	ManagePayments
+	CreateProducts
 )
 
 // permissions is the single source of truth for role capabilities. Owners
@@ -46,11 +47,11 @@ var permissions = map[Role]map[Action]bool{
 		ViewStoreInfo: true, EditStoreInfo: true,
 		ViewProducts: true, TriggerSync: true,
 		RefundOrders: true, ViewPayments: true,
+		CreateProducts: true,
 	},
 	RoleStaff: {
 		ViewOrders: true, UpdateOrderStatus: true,
-		ViewStoreInfo: true,
-		ViewProducts:  true,
+		ViewStoreInfo: true, ViewProducts: true,
 	},
 }
 

@@ -102,3 +102,9 @@ WHERE id = sqlc.arg(id);
 -- name: RevokeVendorSession :exec
 UPDATE vendor_sessions SET revoked_at = now()
 WHERE token_hash = $1 AND revoked_at IS NULL;
+
+-- name: LockVendor :one
+-- Taken first in the "add a product" transaction, so two requests for one
+-- vendor's catalogue (double tap, two tabs) run one after the other.
+-- NO KEY UPDATE: doesn't block inserts that point at the vendor (the sync).
+SELECT id FROM vendors WHERE id = $1 FOR NO KEY UPDATE;

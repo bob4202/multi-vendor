@@ -120,6 +120,7 @@ type permissionsResponse struct {
 	RefundOrders      bool `json:"refund_orders"`
 	ViewPayments      bool `json:"view_payments"`
 	ManagePayments    bool `json:"manage_payments"`
+	CreateProducts    bool `json:"create_products"`
 }
 
 type loginResponse struct {
@@ -209,6 +210,7 @@ func (s *Server) handleVendorMe(w http.ResponseWriter, r *http.Request) {
 			RefundOrders:      p.Can(portal.RefundOrders),
 			ViewPayments:      p.Can(portal.ViewPayments),
 			ManagePayments:    p.Can(portal.ManagePayments),
+			CreateProducts:    p.Can(portal.CreateProducts),
 		},
 	})
 }

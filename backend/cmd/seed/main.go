@@ -265,43 +265,51 @@ func main() {
 		blurbByDept[d.uuid] = d.blurb
 	}
 
-	productIDs := make([]uuid.UUID, len(seedProducts))
+	// Each vendor has its own catalogue, so every vendor gets its own copy
+	// of the seed products.
+	productIDs := make(map[string][]uuid.UUID, len(seedVendors))
 	productCount := 0
-	for i, p := range seedProducts {
-		plu := fmt.Sprintf("SEED%04d", i+1)
-		barcode := fmt.Sprintf("500011%06d", i+1)
+	for _, v := range seedVendors {
+		ids := make([]uuid.UUID, len(seedProducts))
+		for i, p := range seedProducts {
+			plu := fmt.Sprintf("SEED%04d", i+1)
+			barcode := fmt.Sprintf("500011%06d", i+1)
 
-		productID, err := upsertProduct(ctx, pool, plu, barcode, p)
-		if err != nil {
-			log.Fatalf("upsert product %s (%s): %v", plu, p.name, err)
-		}
-		productIDs[i] = productID
-
-		description := fmt.Sprintf("%s. %s", p.name, blurbByDept[p.department])
-		// 1-3 photos per product (varies by PLU) so the storefront carousel
-		// has something real to demo, not just single-image products.
-		imageCount := 1 + i%3
-		imageURLs := make([]string, imageCount)
-		for n := range imageURLs {
-			imageURLs[n] = fmt.Sprintf("https://picsum.photos/seed/%s-%d/640/480", plu, n+1)
-		}
-		if err := upsertProductContent(ctx, pool, productID, description, imageURLs); err != nil {
-			log.Fatalf("upsert product_content %s: %v", plu, err)
-		}
-
-		for _, b := range seedBranches {
-			branchID := branchIDs[b.host]
-			if err := upsertBranchProduct(ctx, pool, branchID, productID, plu, p, b.priceDeltaP); err != nil {
-				log.Fatalf("upsert branch_product %s/%s: %v", b.host, plu, err)
+			productID, err := upsertProduct(ctx, pool, vendorIDs[v.slug], plu, barcode, p)
+			if err != nil {
+				log.Fatalf("upsert product %s/%s (%s): %v", v.slug, plu, p.name, err)
 			}
-			if upsellProducts[p.name] {
-				if err := upsertBranchProductUpsell(ctx, pool, branchID, productID); err != nil {
-					log.Fatalf("upsert branch_product_content %s/%s: %v", b.host, plu, err)
+			ids[i] = productID
+
+			description := fmt.Sprintf("%s. %s", p.name, blurbByDept[p.department])
+			// 1-3 photos per product (varies by PLU) so the storefront carousel
+			// has something real to demo, not just single-image products.
+			imageCount := 1 + i%3
+			imageURLs := make([]string, imageCount)
+			for n := range imageURLs {
+				imageURLs[n] = fmt.Sprintf("https://picsum.photos/seed/%s-%d/640/480", plu, n+1)
+			}
+			if err := upsertProductContent(ctx, pool, productID, description, imageURLs); err != nil {
+				log.Fatalf("upsert product_content %s: %v", plu, err)
+			}
+
+			for _, b := range seedBranches {
+				if b.vendor != v.slug {
+					continue
+				}
+				branchID := branchIDs[b.host]
+				if err := upsertBranchProduct(ctx, pool, branchID, productID, plu, p, b.priceDeltaP); err != nil {
+					log.Fatalf("upsert branch_product %s/%s: %v", b.host, plu, err)
+				}
+				if upsellProducts[p.name] {
+					if err := upsertBranchProductUpsell(ctx, pool, branchID, productID); err != nil {
+						log.Fatalf("upsert branch_product_content %s/%s: %v", b.host, plu, err)
+					}
 				}
 			}
 		}
-
-		productCount++
+		productIDs[v.slug] = ids
+		productCount = len(seedProducts)
 	}
 
 	log.Printf("seeded %d branches, %d products (%d branch_product links)",
@@ -312,7 +320,7 @@ func main() {
 	}
 
 	for _, b := range seedBranches {
-		n, err := seedOrders(ctx, pool, b, branchIDs[b.host], vendorIDs[b.vendor], productIDs)
+		n, err := seedOrders(ctx, pool, b, branchIDs[b.host], vendorIDs[b.vendor], productIDs[b.vendor])
 		if err != nil {
 			log.Fatalf("seed orders for %s: %v", b.host, err)
 		}
@@ -358,19 +366,19 @@ func upsertBranch(ctx context.Context, pool *pgxpool.Pool, b seedBranch, vendorI
 	return id, err
 }
 
-func upsertProduct(ctx context.Context, pool *pgxpool.Pool, plu, barcode string, p seedProduct) (uuid.UUID, error) {
+func upsertProduct(ctx context.Context, pool *pgxpool.Pool, vendorID uuid.UUID, plu, barcode string, p seedProduct) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := pool.QueryRow(ctx, `
-		INSERT INTO products (plu, name, sku, barcode, category_id)
-		VALUES ($1, $2, $3, $4, (SELECT id FROM categories WHERE source_ref = $5))
-		ON CONFLICT (plu) DO UPDATE SET
+		INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+		VALUES ($6, $1, $2, $3, $4, (SELECT id FROM categories WHERE source_ref = $5))
+		ON CONFLICT (vendor_id, plu) DO UPDATE SET
 			name = EXCLUDED.name,
 			sku = EXCLUDED.sku,
 			barcode = EXCLUDED.barcode,
 			category_id = EXCLUDED.category_id,
 			updated_at = now()
 		RETURNING id`,
-		plu, p.name, plu, barcode, p.department,
+		plu, p.name, plu, barcode, p.department, vendorID,
 	).Scan(&id)
 	return id, err
 }

@@ -37,6 +37,7 @@ export interface VendorPermissions {
   refund_orders?: boolean
   view_payments: boolean
   manage_payments: boolean
+  create_products: boolean
 }
 
 export interface VendorSession {
