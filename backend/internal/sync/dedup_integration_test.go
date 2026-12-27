@@ -141,3 +141,56 @@ func TestCrossBranchProductDedup(t *testing.T) {
 		t.Errorf("PLU 1001: %d vendors, first vendor's name %q; want 2 and \"Chicken Breast 1kg\"", vendors, nameA)
 	}
 }
+
+// TestSyncLeavesManualProductAlone: a branch sells a product typed in by
+// hand, then the stock system sends the same PLU. The branch must still list
+// it once, at the hand-typed price.
+func TestSyncLeavesManualProductAlone(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL not set; skipping integration test")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer pool.Close()
+	q := db.New(pool)
+
+	vendor, err := q.CreateVendor(ctx, db.CreateVendorParams{Slug: "manual-wins-" + strings.ToLower(uuid.NewString()[:8]), Name: "Manual"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch, err := q.CreateBranch(ctx, db.CreateBranchParams{
+		Name: "Manual Branch", Host: "manual-" + vendor.Slug, ApiUsername: "m", ApiKeyCipher: []byte("x"), IsActive: true, VendorID: vendor.ID, InventoryProvider: "fake",
+		AllowedSecondaryDepartmentUuids: []string{}, AllowedProductRefs: []string{"m1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		WITH p AS (INSERT INTO products (vendor_id, plu, name) VALUES ($1, '2002', 'Pie') RETURNING id)
+		INSERT INTO branch_products (branch_id, product_id, source, shop_price)
+		SELECT $2, p.id, 'manual', 350 FROM p`, vendor.ID, branch.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	raw := []byte(`{"uuid":"m1","plu":"2002","name":"Pie","price1":299,"can_be_sold":true,"deleted":false,"last_modified":"2026-01-01T10:00:00Z"}`)
+	for range 2 { // a re-sync too
+		if _, _, err := upsertRawProduct(ctx, q, branch, raw); err != nil {
+			t.Fatalf("sync: %v", err)
+		}
+	}
+
+	var rows int
+	var price int64
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*), max(shop_price) FROM branch_products
+		WHERE branch_id = $1 AND deleted = false`, branch.ID).Scan(&rows, &price); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 || price != 350 {
+		t.Errorf("got %d live rows at %d, want 1 row at the hand-typed 350", rows, price)
+	}
+}

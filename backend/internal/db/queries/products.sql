@@ -151,7 +151,11 @@ FROM
         AND branch_product_content.product_id = products.id
 WHERE
     branch_products.branch_id = $1
-    AND products.id = $2;
+    AND products.id = $2
+-- A branch can hold an old deleted row next to a live one: show the live one.
+ORDER BY
+    branch_products.deleted
+LIMIT 1;
 
 -- name: ListBranchProductsByID :many
 -- Storefront/admin product listing for one branch: filters by ID
@@ -182,3 +186,20 @@ WHERE
     AND branch_products.deleted = FALSE
     AND branch_products.available;
 
+
+-- name: FindVendorProduct :one
+-- Finds a product in one vendor's own catalogue by PLU or barcode. A PLU
+-- match wins, because PLU is unique per vendor and barcode isn't.
+-- Uses products_vendor_plu_key and products_vendor_barcode_idx.
+SELECT id FROM products
+WHERE vendor_id = @vendor_id
+  AND (plu = sqlc.narg(plu)::text OR barcode = sqlc.narg(barcode)::text)
+ORDER BY plu = sqlc.narg(plu)::text DESC NULLS LAST, created_at
+LIMIT 1;
+
+-- name: CreateManualProduct :one
+-- A product typed in by hand. category_id is our own id; an unknown one
+-- fails the foreign key (23503).
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+VALUES (@vendor_id, sqlc.narg(plu), @name, sqlc.narg(sku), sqlc.narg(barcode), sqlc.narg(category_id))
+RETURNING id;

@@ -170,7 +170,7 @@ The Next server keeps the token in an httpOnly `vendor_session` cookie (path `/v
 
 ```
 POST /v1/vendor/auth/login                    POST /v1/vendor/auth/logout
-GET  /v1/vendor/me                            → { user, vendor, branches[], permissions{update_order_status, edit_store_info, trigger_sync, refund_orders, view_payments, manage_payments} }
+GET  /v1/vendor/me                            → { user, vendor, branches[], permissions{update_order_status, edit_store_info, trigger_sync, refund_orders, view_payments, manage_payments, create_products} }
 
 GET  /v1/vendor/branches/{id}/orders?status=active|done|all&page&page_size
 GET  /v1/vendor/branches/{id}/orders/{orderId}          → order + items + events[] + next_statuses[]
@@ -178,9 +178,35 @@ POST /v1/vendor/branches/{id}/orders/{orderId}/status   { status, expected_statu
 GET|PUT /v1/vendor/branches/{id}/info                   same shape as /v1/store/branch (hours replaced wholesale)
 GET|POST /v1/vendor/branches/{id}/closures              DELETE /v1/vendor/branches/{id}/closures/{closureId}
 GET  /v1/vendor/branches/{id}/products | categories | sync-state      POST /v1/vendor/branches/{id}/sync
+POST /v1/vendor/branches/{id}/products       add a product by hand (create_products: owner, manager)
 ```
 
 - Portal product listings (vendor and admin) also send `shop_price` (the price in the shop, from the source) and `online_price` (ours; `null` = customers pay the shop price). `price` is always what customers pay. The storefront only gets `price`.
+
+**Add a product by hand** (MV-73, `internal/portal/products.go`). Each vendor has its own private catalogue (`products.vendor_id`).
+
+```
+POST /v1/vendor/branches/{id}/products
+{
+  "name": "Grandma's Pie",        // required, 1-200 characters after trimming
+  "category_id": "uuid" | null,   // must be an existing category
+  "plu": "1234" | null,
+  "sku": "PIE-01" | null,
+  "barcode": "5000112000017" | null,
+  "shop_price": 350 | null,       // pence, >= 0
+  "online_price": 399 | null,     // pence, >= 0; null = customers pay shop_price
+  "cost_price": 200 | null,       // pence, >= 0
+  "sold_by": "item" | "weight",   // default "item"
+  "available": true               // default true
+}
+```
+- **201:** the product in the portal product shape (with `shop_price` and `online_price`).
+- **Find first, then create:** if the vendor's own catalogue already has a product with this PLU or barcode, the branch is linked to it (a PLU match wins over a barcode match); otherwise a new product is created. Other vendors' products are never found or changed. A product with neither PLU nor barcode is always new.
+- The branch row is saved with `source = 'manual'`. Product and branch row are saved in one transaction.
+- At least one of `shop_price` or `online_price` is required.
+- **400** bad JSON or an unknown field (`vendor_id` comes from the session only). **422** `{error, issues:[{field, message}]}` for a missing name, a negative price, no price, a PLU, SKU or barcode over 64 characters, an unknown `sold_by` or `category_id`. **409** the branch already sells this product, or a sync added the same PLU at that moment (try again). **403** staff. **404** the branch isn't the user's.
+- **Hand-typed wins:** when the branch sells a product by hand, the sync leaves that branch's row alone, so the product is listed once, at the hand-typed price. (The sync still updates the shared product's name and category for now.)
+- A double tap or a retry can't create two products: the transaction locks the vendor's row first, so the second request waits and then gets 409.
 
 **Order lifecycle** (`internal/portal/orders.go`; the API sends `next_statuses`, so the UI never hard-codes it):
 
@@ -383,33 +409,6 @@ An order can be refunded more than once, up to what was captured. Each request a
 ## Proposed (not built yet)
 
 Contracts the frontend needs for the next round of UI work. Nothing below exists in the API yet; the frontend works without them today.
-
-### Add a product by hand (MV-73)
-
-Each vendor has its own private catalogue (`products.vendor_id`, migration `0026`). Staff add a product to one of their branches.
-
-```
-POST /v1/vendor/branches/{id}/products
-{
-  "name": "Grandma's Pie",        // required, 1-200 characters after trimming
-  "category_id": "uuid" | null,   // must be an existing category
-  "plu": "1234" | null,
-  "sku": "PIE-01" | null,
-  "barcode": "5000112000017" | null,
-  "shop_price": 350 | null,       // pence, >= 0
-  "online_price": 399 | null,     // pence, >= 0; null = customers pay shop_price
-  "cost_price": 200 | null,       // pence, >= 0
-  "sold_by": "item" | "weight",   // default "item"
-  "available": true               // default true
-}
-```
-- **201:** the product, in the portal product shape (with `shop_price` and `online_price`).
-- **Find first, then create:** if the vendor's own catalogue already has a product with this barcode or PLU, the branch is linked to it; otherwise a new product is created for the vendor. Other vendors' products are never found or changed.
-- The branch row is saved with `source = 'manual'`, no `external_id`, no `raw`. Product and branch row are saved in one transaction.
-- `vendor_id` comes from the session, never from the body. Unknown fields in the body are ignored.
-- At least one of `shop_price` or `online_price` is required, so customers always have a price.
-- **400** bad JSON. **422** `{ "error", "field" }` for a missing name, a negative price, an unknown `sold_by` or `category_id`. **409** the branch already sells this product. **403** the role can't edit products (owner and manager can; staff can't). **404** the branch isn't the user's.
-- A double tap or a network retry must not create two products.
 
 ### Product size and weight
 

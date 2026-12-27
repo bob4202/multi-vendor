@@ -145,7 +145,7 @@ func (s *Server) writePortalError(w http.ResponseWriter, r *http.Request, err er
 	switch {
 	case errors.As(err, &verr):
 		writeIssues(w, "please fix the highlighted fields", verr.Issues)
-	case errors.Is(err, portal.ErrClosureExists):
+	case errors.Is(err, portal.ErrClosureExists), errors.Is(err, portal.ErrBranchSellsProduct), errors.Is(err, portal.ErrProductChanged):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		s.internalError(w, r, err)

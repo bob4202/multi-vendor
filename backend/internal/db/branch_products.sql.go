@@ -12,15 +12,60 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createManualBranchProduct = `-- name: CreateManualBranchProduct :one
+INSERT INTO branch_products (
+    branch_id, product_id, source, shop_price, online_price, cost_price, sold_by, available
+)
+SELECT $1, $2, 'manual', $3, $4,
+    $5, $6, $7
+WHERE NOT EXISTS (
+    SELECT 1 FROM branch_products
+    WHERE product_id = $2 AND branch_id = $1 AND deleted = false
+)
+RETURNING id
+`
+
+type CreateManualBranchProductParams struct {
+	BranchID    uuid.UUID `json:"branch_id"`
+	ProductID   uuid.UUID `json:"product_id"`
+	ShopPrice   *int64    `json:"shop_price"`
+	OnlinePrice *int64    `json:"online_price"`
+	CostPrice   *int64    `json:"cost_price"`
+	SoldBy      string    `json:"sold_by"`
+	Available   bool      `json:"available"`
+}
+
+// Links a hand-typed product to a branch. Returns no row when the branch
+// already sells this product (the caller answers 409). Safe from races
+// only inside the LockVendor transaction. Uses branch_products_product_idx.
+func (q *Queries) CreateManualBranchProduct(ctx context.Context, arg CreateManualBranchProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createManualBranchProduct,
+		arg.BranchID,
+		arg.ProductID,
+		arg.ShopPrice,
+		arg.OnlinePrice,
+		arg.CostPrice,
+		arg.SoldBy,
+		arg.Available,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const upsertBranchProduct = `-- name: UpsertBranchProduct :exec
 INSERT INTO branch_products (
     branch_id, product_id, source, external_id,
     shop_price, cost_price, available, deleted,
     source_last_modified, raw, synced_at, updated_at
-) VALUES (
-    $1, $2, $3, $4,
+)
+SELECT $1, $2, $3, $4,
     $5, $6, $7, $8,
     $9, $10, now(), now()
+WHERE NOT EXISTS (
+    SELECT 1 FROM branch_products
+    WHERE product_id = $2 AND branch_id = $1
+      AND source = 'manual' AND deleted = false
 )
 ON CONFLICT (branch_id, source, external_id) DO UPDATE SET
     product_id = EXCLUDED.product_id,
@@ -49,7 +94,9 @@ type UpsertBranchProductParams struct {
 
 // A connector's product for one branch. sold_by is left alone: it isn't
 // mapped from any connector yet (weighed items W1). online_price is ours:
-// the sync never touches it.
+// the sync never touches it. A product the branch already sells by hand
+// (a live 'manual' row) is left alone: the hand-typed row wins, so the
+// branch never lists one product twice.
 func (q *Queries) UpsertBranchProduct(ctx context.Context, arg UpsertBranchProductParams) error {
 	_, err := q.db.Exec(ctx, upsertBranchProduct,
 		arg.BranchID,

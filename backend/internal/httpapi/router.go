@@ -179,6 +179,7 @@ func NewRouter(d Deps) http.Handler {
 					r.With(requirePermission(portal.EditStoreInfo)).Delete("/closures/{closureID}", s.handleVendorDeleteClosure)
 
 					r.With(requirePermission(portal.ViewProducts)).Get("/products", s.handleVendorListProducts)
+					r.With(requirePermission(portal.CreateProducts)).Post("/products", s.handleVendorCreateProduct)
 					r.With(requirePermission(portal.ViewProducts)).Get("/categories", s.handleVendorListCategories)
 					r.With(requirePermission(portal.ViewProducts)).Get("/sync-state", s.handleVendorSyncState)
 					r.With(requirePermission(portal.TriggerSync)).Post("/sync", s.handleVendorTriggerSync)

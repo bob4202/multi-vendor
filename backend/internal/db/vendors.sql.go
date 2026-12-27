@@ -370,6 +370,20 @@ func (q *Queries) ListVendors(ctx context.Context) ([]Vendor, error) {
 	return items, nil
 }
 
+const lockVendor = `-- name: LockVendor :one
+SELECT id FROM vendors WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Taken first in the "add a product" transaction, so two requests for one
+// vendor's catalogue (double tap, two tabs) run one after the other.
+// NO KEY UPDATE: doesn't block inserts that point at the vendor (the sync).
+func (q *Queries) LockVendor(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockVendor, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const recordVendorLoginFailure = `-- name: RecordVendorLoginFailure :exec
 UPDATE vendor_users
 SET failed_login_count = CASE

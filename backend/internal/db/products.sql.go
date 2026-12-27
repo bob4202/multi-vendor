@@ -54,6 +54,37 @@ func (q *Queries) CountBranchProducts(ctx context.Context, arg CountBranchProduc
 	return count, err
 }
 
+const createManualProduct = `-- name: CreateManualProduct :one
+INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id
+`
+
+type CreateManualProductParams struct {
+	VendorID   uuid.UUID   `json:"vendor_id"`
+	Plu        *string     `json:"plu"`
+	Name       *string     `json:"name"`
+	Sku        *string     `json:"sku"`
+	Barcode    *string     `json:"barcode"`
+	CategoryID pgtype.UUID `json:"category_id"`
+}
+
+// A product typed in by hand. category_id is our own id; an unknown one
+// fails the foreign key (23503).
+func (q *Queries) CreateManualProduct(ctx context.Context, arg CreateManualProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createManualProduct,
+		arg.VendorID,
+		arg.Plu,
+		arg.Name,
+		arg.Sku,
+		arg.Barcode,
+		arg.CategoryID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createProductWithoutPLU = `-- name: CreateProductWithoutPLU :one
 INSERT INTO products (vendor_id, plu, name, sku, barcode, category_id)
     VALUES ($1, NULL, $2, $3, $4,
@@ -85,6 +116,30 @@ func (q *Queries) CreateProductWithoutPLU(ctx context.Context, arg CreateProduct
 	return id, err
 }
 
+const findVendorProduct = `-- name: FindVendorProduct :one
+SELECT id FROM products
+WHERE vendor_id = $1
+  AND (plu = $2::text OR barcode = $3::text)
+ORDER BY plu = $2::text DESC NULLS LAST, created_at
+LIMIT 1
+`
+
+type FindVendorProductParams struct {
+	VendorID uuid.UUID `json:"vendor_id"`
+	Plu      *string   `json:"plu"`
+	Barcode  *string   `json:"barcode"`
+}
+
+// Finds a product in one vendor's own catalogue by PLU or barcode. A PLU
+// match wins, because PLU is unique per vendor and barcode isn't.
+// Uses products_vendor_plu_key and products_vendor_barcode_idx.
+func (q *Queries) FindVendorProduct(ctx context.Context, arg FindVendorProductParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findVendorProduct, arg.VendorID, arg.Plu, arg.Barcode)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getBranchProduct = `-- name: GetBranchProduct :one
 SELECT
     products.id,
@@ -110,6 +165,9 @@ FROM
 WHERE
     branch_products.branch_id = $1
     AND products.id = $2
+ORDER BY
+    branch_products.deleted
+LIMIT 1
 `
 
 type GetBranchProductParams struct {
@@ -134,6 +192,7 @@ type GetBranchProductRow struct {
 }
 
 // Single-product detail, same shape/joins as ListBranchProducts.
+// A branch can hold an old deleted row next to a live one: show the live one.
 func (q *Queries) GetBranchProduct(ctx context.Context, arg GetBranchProductParams) (GetBranchProductRow, error) {
 	row := q.db.QueryRow(ctx, getBranchProduct, arg.BranchID, arg.ID)
 	var i GetBranchProductRow
